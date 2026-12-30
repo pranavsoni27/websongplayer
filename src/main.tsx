@@ -5,6 +5,30 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import "./style.css";
 
+class AppErrorBoundary extends React.Component<React.PropsWithChildren, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("Sonora could not render this view.", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return <main className="fatal-fallback" role="alert">
+        <div className="error-mark">!</div>
+        <h1>This view couldn’t load.</h1>
+        <p>Your playback and account are still safe. Reload Sonora or go back to the home page.</p>
+        <div><button className="primary-btn" onClick={() => window.location.reload()}>Reload Sonora</button><a className="secondary-btn" href="/">Go home</a></div>
+      </main>;
+    }
+    return this.props.children;
+  }
+}
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
@@ -21,7 +45,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+      <AppErrorBoundary>
         <App />
+      </AppErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </React.StrictMode>,

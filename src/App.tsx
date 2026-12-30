@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { FormEvent, ReactNode } from "react";
+import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AudioLines, ChevronDown, CircleHelp, Clock3, Disc3, ExternalLink,
   Heart, Home, ListMusic, LoaderCircle, LogOut, Menu, Moon, MoreHorizontal, Music2, Pause, Play, Plus,
@@ -183,7 +183,7 @@ function App() {
             <Route path="/liked" element={<LikedPage tracks={libraryTracks} loading={tracks.isLoading} error={tracks.error} />} />
             <Route path="/playlists" element={<PlaylistsPage playlists={playlists.data ?? []} loading={playlists.isLoading} />} />
             <Route path="/playlist/:id" element={<PlaylistDetail />} />
-            <Route path="/artists" element={<ArtistsPage tracks={libraryTracks} loading={tracks.isLoading} />} />
+            <Route path="/artists" element={<ArtistsPage tracks={libraryTracks} loading={tracks.isLoading} error={tracks.error} />} />
             <Route path="/search" element={<SearchPage tracks={libraryTracks} />} />
             <Route path="/settings" element={<SettingsPage theme={theme} setTheme={setTheme} mode={playerMode} sync={sync} onDisconnect={onDisconnect} syncing={tracks.isFetching || playlists.isFetching} />} />
             <Route path="/privacy" element={<InfoPage type="privacy" />} />
@@ -225,6 +225,87 @@ function ConnectScreen({ reconnect, cancelled }: { reconnect: boolean; cancelled
 
 function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; title: string; description?: string; action?: React.ReactNode }) {
   return <div className="page-intro"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{description && <p>{description}</p>}</div>{action}</div>;
+}
+
+function DropdownField({ ariaLabel, value, options, onChange, placement = "down" }: {
+  ariaLabel: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  onChange: (value: string) => void;
+  placement?: "up" | "down";
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value));
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    optionRefs.current[selectedIndex]?.focus();
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open, selectedIndex]);
+
+  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const currentIndex = optionRefs.current.indexOf(event.target as HTMLButtonElement);
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setOpen(false);
+      triggerRef.current?.focus();
+    } else if (event.key === "Tab") {
+      setOpen(false);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const direction = event.key === "ArrowDown" ? 1 : -1;
+      const nextIndex = Math.max(0, Math.min(options.length - 1, currentIndex + direction));
+      optionRefs.current[nextIndex]?.focus();
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      optionRefs.current[event.key === "Home" ? 0 : options.length - 1]?.focus();
+    }
+  };
+
+  return <div ref={rootRef} className={`dropdown-field ${open ? "dropdown-open" : ""}`}>
+    <button
+      ref={triggerRef}
+      type="button"
+      className="dropdown-trigger"
+      aria-label={ariaLabel}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      onClick={() => setOpen((current) => !current)}
+      onKeyDown={(event) => {
+        if (event.key === "ArrowDown" && !open) {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}
+    >
+      <span>{options.find((option) => option.value === value)?.label ?? value}</span>
+      <ChevronDown size={13} />
+    </button>
+    {open && <div className={`dropdown-menu dropdown-menu-${placement}`} role="listbox" aria-label={ariaLabel} onKeyDown={handleMenuKeyDown}>
+      {options.map((option, index) => <button
+        key={option.value}
+        ref={(element) => { optionRefs.current[index] = element; }}
+        type="button"
+        role="option"
+        aria-selected={option.value === value}
+        className={option.value === value ? "dropdown-option selected" : "dropdown-option"}
+        onClick={() => {
+          onChange(option.value);
+          setOpen(false);
+          triggerRef.current?.focus();
+        }}
+      >
+        {option.label}
+      </button>)}
+    </div>}
+  </div>;
 }
 
 function thumbnail(track: Track | Playlist): string {
@@ -270,7 +351,7 @@ function artistGroups(tracks: Track[]): Array<[string, Track[]]> {
 }
 
 function ArtistShelf({ artists }: { artists: Array<[string, Track[]]> }) {
-  return <section className="section"><div className="section-heading"><div><h2>Top artists in your likes</h2><p>Sorted by the number of music videos in your library</p></div><Link to="/artists" className="text-link">All artists <ArrowRight size={14} /></Link></div><div className="artist-shelf">{artists.map(([artist, songs], index) => <button key={artist} className="artist-shelf-card" onClick={() => usePlayer.getState().playNow(songs[0], songs)}><div className={`artist-shelf-art artist-art-${index % 5}`}>{songs[0] && thumbnail(songs[0]) && <img src={thumbnail(songs[0])} alt="" loading="lazy" />}<span><Play size={16} fill="currentColor" /></span></div><b>{artist || "Unknown artist"}</b><small>{songs.length} {songs.length === 1 ? "track" : "tracks"}</small></button>)}</div></section>;
+  return <section className="section"><div className="section-heading"><div><h2>Top artists in your likes</h2><p>Sorted by the number of music videos in your library</p></div><Link to="/artists" className="text-link">All artists <ArrowRight size={14} /></Link></div><div className="artist-shelf">{artists.map(([artist, songs], index) => <Link key={artist} className="artist-shelf-card" to={`/artists?artist=${encodeURIComponent(artist)}`}><div className={`artist-shelf-art artist-art-${index % 5}`}>{songs[0] && thumbnail(songs[0]) && <img src={thumbnail(songs[0])} alt="" loading="lazy" />}<span><ArrowRight size={16} /></span></div><b>{artist || "Unknown artist"}</b><small>{songs.length} {songs.length === 1 ? "track" : "tracks"}</small></Link>)}</div></section>;
 }
 
 function TrackRow({ title, subtitle, tracks }: { title: string; subtitle: string; tracks: Track[] }) {
@@ -312,7 +393,7 @@ function LikedPage({ tracks, loading, error }: { tracks: Track[]; loading: boole
   if (error && !tracks.length) return <ErrorPanel error={error} />;
   return <div className="page">
     <PageIntro eyebrow="THE GOOD STUFF" title="Liked music" description={`${visible.length} ${all ? "liked videos" : "music picks"} from your YouTube library.`} action={<button className="primary-btn compact" disabled={!visible.length} onClick={() => { const picks = shuffled(visible); usePlayer.getState().playNow(picks[0], picks); }}><Shuffle size={15} /> Shuffle all</button>} />
-    <div className="library-toolbar"><label className="filter-input"><Search size={16} /><input placeholder="Filter your likes" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="toggle-control"><input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /><span className="toggle-track" /><span>All liked videos</span></label><div className="toolbar-spacer" /><label className="sort-select"><SlidersHorizontal size={15} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="recent">Video release date</option><option value="title">Title</option><option value="artist">Artist</option><option value="duration">Duration</option></select><ChevronDown size={14} /></label><div className="view-toggle"><button aria-label="Grid view" className={layout === "grid" ? "active" : ""} onClick={() => { setLayout("grid"); localStorage.setItem("sonora-liked-layout", "grid"); }}><div className="grid-glyph" /></button><button aria-label="List view" className={layout === "list" ? "active" : ""} onClick={() => { setLayout("list"); localStorage.setItem("sonora-liked-layout", "list"); }}><ListMusic size={17} /></button></div></div>
+    <div className="library-toolbar"><label className="filter-input"><Search size={16} /><input placeholder="Filter your likes" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="toggle-control"><input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /><span className="toggle-track" /><span>All liked videos</span></label><div className="toolbar-spacer" /><div className="sort-select"><SlidersHorizontal size={15} /><DropdownField ariaLabel="Sort liked music" value={sort} options={[{ value: "recent", label: "Video release date" }, { value: "title", label: "Title" }, { value: "artist", label: "Artist" }, { value: "duration", label: "Duration" }]} onChange={setSort} /></div><div className="view-toggle"><button aria-label="Grid view" className={layout === "grid" ? "active" : ""} onClick={() => { setLayout("grid"); localStorage.setItem("sonora-liked-layout", "grid"); }}><div className="grid-glyph" /></button><button aria-label="List view" className={layout === "list" ? "active" : ""} onClick={() => { setLayout("list"); localStorage.setItem("sonora-liked-layout", "list"); }}><ListMusic size={17} /></button></div></div>
     {!visible.length ? <EmptyState icon={<Music2 />} title="No music in this view" body={all ? "Try a different search." : "Turn on all liked videos to include your non-music likes."} /> : <VirtualTrackCollection tracks={visible} layout={layout} />}
     <div className="data-note"><CircleHelp size={15} /> YouTube’s API does not expose when a video was liked or a separate YouTube Music library. The default order follows YouTube’s results; date sorting uses video release date.</div>
   </div>;
@@ -404,7 +485,9 @@ function PlaylistDetail() {
   </div>;
 }
 
-function ArtistsPage({ tracks, loading }: { tracks: Track[]; loading: boolean }) {
+function ArtistsPage({ tracks, loading, error }: { tracks: Track[]; loading: boolean; error: unknown }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedArtist = searchParams.get("artist");
   const artists = useMemo(() => {
     const groups = new Map<string, Track[]>();
     tracks.filter((track) => track.categoryId === "10").forEach((track) => {
@@ -414,8 +497,17 @@ function ArtistsPage({ tracks, loading }: { tracks: Track[]; loading: boolean })
     return [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
   }, [tracks]);
   if (loading && !tracks.length) return <LoadingPage />;
+  if (error && !tracks.length) return <ErrorPanel error={error} />;
+  if (selectedArtist !== null) {
+    const songs = tracks.filter((track) => track.categoryId === "10" && artistFromChannel(track.channelTitle) === selectedArtist);
+    return <div className="page">
+      <button className="back-link" onClick={() => setSearchParams({})}><ArrowLeft size={15} /> All artists</button>
+      <PageIntro eyebrow="FROM YOUR LIKED MUSIC" title={selectedArtist || "Unknown artist"} description={`${songs.length} ${songs.length === 1 ? "track" : "tracks"} in your likes.`} action={songs.length > 0 && <button className="primary-btn compact" onClick={() => usePlayer.getState().playNow(songs[0], songs)}><Play size={15} fill="currentColor" /> Play artist</button>} />
+      {songs.length ? <div className="library-list">{songs.map((track, index) => <TrackListRow key={track.id} track={track} list={songs} index={index} />)}</div> : <EmptyState icon={<Disc3 />} title="No liked tracks found" body="This artist may no longer have music videos in your current likes." />}
+    </div>;
+  }
   return <div className="page"><PageIntro eyebrow="YOUR LISTENING DNA" title="Artists" description="Artists are derived from channels in your own likes." />
-    {!artists.length ? <EmptyState icon={<Disc3 />} title="Your artists will show up here" body="Like music videos on YouTube to build this collection." /> : <div className="artist-grid">{artists.map(([artist, songs], index) => <button key={artist} className="artist-card" onClick={() => usePlayer.getState().playNow(songs[0], songs)}><div className={`artist-art artist-art-${index % 5}`}>{songs[0] && thumbnail(songs[0]) && <img src={thumbnail(songs[0])} alt="" loading="lazy" />}<span><Play size={18} fill="currentColor" /></span></div><b>{artist || "Unknown artist"}</b><span>{songs.length} {songs.length === 1 ? "track" : "tracks"}</span></button>)}</div>}
+    {!artists.length ? <EmptyState icon={<Disc3 />} title="Your artists will show up here" body="Like music videos on YouTube to build this collection." /> : <div className="artist-grid">{artists.map(([artist, songs], index) => <Link key={artist} className="artist-card" to={`/artists?artist=${encodeURIComponent(artist)}`}><div className={`artist-art artist-art-${index % 5}`}>{songs[0] && thumbnail(songs[0]) && <img src={thumbnail(songs[0])} alt="" loading="lazy" />}<span><ArrowRight size={18} /></span></div><b>{artist || "Unknown artist"}</b><span>{songs.length} {songs.length === 1 ? "track" : "tracks"}</span></Link>)}</div>}
   </div>;
 }
 
@@ -764,11 +856,21 @@ function PlayerDock() {
     }
   };
   const toggle = () => usePlayer.getState().toggle();
+  const toggleNowPlaying = () => {
+    if (!isNowPlaying) {
+      sessionStorage.setItem("sonora-player-return", `${location.pathname}${location.search}${location.hash}`);
+      navigate("/now-playing");
+      return;
+    }
+    const previousPage = sessionStorage.getItem("sonora-player-return");
+    sessionStorage.removeItem("sonora-player-return");
+    navigate(previousPage?.startsWith("/") && !previousPage.startsWith("//") ? previousPage : "/");
+  };
   const playPauseButton = <button className="player-control main-control" aria-label={isPlaying ? "Pause" : playerError.includes("tap") ? "Tap to play" : "Play"} onClick={toggle}>{isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button>;
 
   return <div ref={dockRef} className={`dock-wrap ${isNowPlaying ? "dock-now-playing" : playerExpanded || fullscreen ? "dock-expanded" : ""} ${fullscreen ? "dock-fullscreen" : ""} ${mode === "video" ? "video-mode" : "song-mode"}`}>
-    <div className="dock-player">
-      <div className="dock-topline"><span><span className={`sound-dot ${isPlaying ? "active" : ""}`} /> {isPlaying ? "NOW PLAYING" : track ? "READY WHEN YOU ARE" : "YOUR PLAYER"}<b className="dock-mobile-title">{track?.title ?? "Choose a track"}</b></span><div className="dock-top-actions"><button className="icon-btn" onClick={() => setQueueOpen((open) => !open)} aria-label="Toggle queue"><ListMusic size={16} /></button><button className="icon-btn" onClick={() => navigate(isNowPlaying ? "/" : "/now-playing")} aria-label={isNowPlaying ? "Minimize player" : "Open now playing"}>{isNowPlaying ? <X size={16} /> : <ArrowRight size={16} />}</button></div></div>
+    <div className={`dock-player ${moreOpen ? "has-controls-popover" : ""}`}>
+      <div className="dock-topline"><span><span className={`sound-dot ${isPlaying ? "active" : ""}`} /> {isPlaying ? "NOW PLAYING" : track ? "READY WHEN YOU ARE" : "YOUR PLAYER"}<b className="dock-mobile-title">{track?.title ?? "Choose a track"}</b></span><div className="dock-top-actions"><button className="icon-btn" onClick={() => setQueueOpen((open) => !open)} aria-label="Toggle queue"><ListMusic size={16} /></button><button className="icon-btn" onClick={toggleNowPlaying} aria-label={isNowPlaying ? "Return to previous page" : "Open now playing"}>{isNowPlaying ? <X size={16} /> : <ArrowRight size={16} />}</button></div></div>
       {mode === "song" && <div className="mode-art"><div className="mode-art-backdrop" style={track && thumbnail(track) ? { backgroundImage: `url("${thumbnail(track)}")` } : undefined} />{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <div className="mode-art-fallback"><AudioLines size={27} /></div>}<div className="mode-art-copy"><span>SONG MODE</span><b>{track?.title ?? "A little space for music"}</b><small>{track ? artistFromChannel(track.channelTitle) : "Choose a track from your library"}</small></div></div>}
       <div className="embed-frame"><div ref={embedNode} id="sonora-yt-player" /></div>
       <div className="dock-trackline"><div className="dock-art">{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <AudioLines size={16} />}</div><div className="dock-trackcopy"><b>{track?.title ?? "Choose a track"}</b><span>{track ? artistFromChannel(track.channelTitle) : "Your YouTube library"}</span></div>{playPauseButton}<button className="player-control" aria-label="Next track" onClick={() => usePlayer.getState().next()}><SkipForward size={17} /></button></div>
@@ -784,7 +886,7 @@ function PlayerDock() {
         <button className="player-control subtle" aria-label="More player controls" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><MoreHorizontal size={17} /></button>
       </div>
       {moreOpen && <div className="controls-popover">
-        <label className="popover-row"><span>Playback speed</span><select aria-label="Playback speed" value={playbackRate} onChange={(event) => usePlayer.getState().setPlaybackRate(Number(event.target.value))}>{availableRates.map((rate) => <option key={rate} value={rate}>{rate}×</option>)}</select></label>
+        <div className="popover-row"><span>Playback speed</span><DropdownField ariaLabel="Playback speed" value={String(playbackRate)} options={availableRates.map((rate) => ({ value: String(rate), label: `${rate}×` }))} onChange={(value) => usePlayer.getState().setPlaybackRate(Number(value))} placement="up" /></div>
         <div className="popover-row"><span>Sleep timer{sleepMinutes ? ` · ${Math.floor(sleepRemaining / 60)}:${String(sleepRemaining % 60).padStart(2, "0")} left` : ""}</span><div className="timer-options">{[15, 30, 45, 60].map((minutes) => <button key={minutes} onClick={() => setSleepTimer(minutes)}>{minutes}m</button>)}{sleepMinutes > 0 && <button className="timer-cancel" onClick={() => setSleepTimer(0)}>Off</button>}</div></div>
         <button className="fullscreen-action" onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={15} /> : <Maximize size={15} />}{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>
         {track && <a className="fullscreen-action" href={`https://www.youtube.com/watch?v=${encodeURIComponent(track.id)}`} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Open on YouTube</a>}
