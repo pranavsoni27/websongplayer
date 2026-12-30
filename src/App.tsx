@@ -100,6 +100,13 @@ function App() {
     window.addEventListener("sonora:unavailable", showUnavailable);
     return () => window.removeEventListener("sonora:unavailable", showUnavailable);
   }, []);
+  useEffect(() => {
+    const closeMenu = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileMenu(false);
+    };
+    window.addEventListener("keydown", closeMenu);
+    return () => window.removeEventListener("keydown", closeMenu);
+  }, []);
 
   if (session.isPending) return <div className="boot"><div className="brand-mark"><AudioLines /></div><span className="boot-label">Tuning your space</span></div>;
   if (!connected) {
@@ -134,7 +141,7 @@ function App() {
   return (
     <div className="app-shell" data-theme={theme}>
       <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
-        <div className="brand"><div className="brand-mark"><AudioLines size={20} /></div><span>sonora</span><button className="icon-btn sidebar-close" aria-label="Close menu" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
+        <div className="brand"><div className="brand-mark"><AudioLines size={20} /></div><span>sonora</span><button type="button" className="icon-btn sidebar-close" aria-label="Close menu" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
         <div className="side-label">YOUR SPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
           {navItems.map(({ to, label, icon: Icon, end }) => (
@@ -157,9 +164,9 @@ function App() {
       </aside>
       {mobileMenu && <button className="scrim" onClick={() => setMobileMenu(false)} aria-label="Close navigation" />}
 
-      <main className="main-content">
+      <main className={`main-content ${location.pathname === "/now-playing" ? "main-now-playing" : ""}`}>
         <header className="topbar">
-          <div className="topbar-left"><button className="icon-btn menu-toggle" aria-label="Open menu" onClick={() => setMobileMenu(true)}><Menu size={20} /></button><div className="breadcrumb">Your library <span>/</span> <b>{pageTitle(location.pathname)}</b></div></div>
+          <div className="topbar-left"><button type="button" className="icon-btn menu-toggle" aria-label={mobileMenu ? "Close menu" : "Open menu"} aria-expanded={mobileMenu} onClick={() => setMobileMenu((open) => !open)}><Menu size={20} /></button><div className="breadcrumb">Your library <span>/</span> <b>{pageTitle(location.pathname)}</b></div></div>
           <div className="topbar-actions">
             <Link to="/search" className="top-search" aria-label="Search your library"><Search size={16} /><span>Find a song, artist…</span><kbd>⌘ K</kbd></Link>
             <div className="mode-toggle" aria-label="Player mode">
@@ -188,7 +195,7 @@ function App() {
         {unavailableCount > 0 && <div className="skipped-notice" role="status">{unavailableCount} liked video{unavailableCount === 1 ? "" : "s"} cannot be embedded and were left out. <a href="https://www.youtube.com/playlist?list=LL" target="_blank" rel="noreferrer">Open your likes on YouTube <ExternalLink size={12} /></a><button aria-label="Dismiss unavailable videos notice" onClick={() => setUnavailableCount(0)}><X size={13} /></button></div>}
       </main>
       <PlayerDock />
-      <nav className="mobile-nav" aria-label="Mobile navigation">{navItems.slice(0, 4).map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} className={({ isActive }) => isActive ? "mobile-active" : ""}><Icon size={19} /><span>{label === "Liked music" ? "Liked" : label}</span></NavLink>)}</nav>
+      <nav className="mobile-nav" aria-label="Mobile navigation">{navItems.slice(0, 4).map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={() => setMobileMenu(false)} className={({ isActive }) => isActive ? "mobile-active" : ""}><Icon size={19} /><span>{label === "Liked music" ? "Liked" : label}</span></NavLink>)}</nav>
     </div>
   );
 }
@@ -274,7 +281,10 @@ function TrackRow({ title, subtitle, tracks }: { title: string; subtitle: string
 function TrackCard({ track, list }: { track: Track; list?: Track[] }) {
   const current = usePlayer((state) => state.queue[state.currentIndex]?.id === track.id);
   const playing = usePlayer((state) => state.isPlaying);
-  return <article className={`track-card ${current ? "is-current" : ""}`}>
+  return <article className={`track-card ${current ? "is-current" : ""}`} onClick={(event) => {
+      if (event.target instanceof Element && event.target.closest("button, a")) return;
+      usePlayer.getState().playNow(track, list);
+    }}>
     <button className="cover-button" aria-label={`Play ${track.title}`} onClick={() => usePlayer.getState().playNow(track, list)}>
       {thumbnail(track) ? <img src={thumbnail(track)} alt="" loading="lazy" /> : <div className="cover-fallback"><Music2 /></div>}
       <span className="cover-play">{current && playing ? <AudioLines size={19} /> : <Play size={18} fill="currentColor" />}</span>
@@ -288,7 +298,8 @@ function TrackCard({ track, list }: { track: Track; list?: Track[] }) {
 function LikedPage({ tracks, loading, error }: { tracks: Track[]; loading: boolean; error: unknown }) {
   const [all, setAll] = useState(false);
   const [sort, setSort] = useState("recent");
-  const [layout, setLayout] = useState<"grid" | "list">("grid");
+  const [layout, setLayout] = useState<"grid" | "list">(() =>
+    localStorage.getItem("sonora-liked-layout") === "grid" ? "grid" : "list");
   const [query, setQuery] = useState("");
   const visible = useMemo(() => {
     const filtered = tracks.filter((track) => (all || track.categoryId === "10") && `${track.title} ${artistFromChannel(track.channelTitle)}`.toLowerCase().includes(query.toLowerCase()));
@@ -300,8 +311,8 @@ function LikedPage({ tracks, loading, error }: { tracks: Track[]; loading: boole
   if (loading && !tracks.length) return <LoadingPage />;
   if (error && !tracks.length) return <ErrorPanel error={error} />;
   return <div className="page">
-    <PageIntro eyebrow="THE GOOD STUFF" title="Liked music" description={`${visible.length} ${all ? "liked videos" : "music picks"} from your YouTube library.`} action={<button className="primary-btn compact" disabled={!visible.length} onClick={() => usePlayer.getState().playNow(visible[0], shuffled(visible))}><Shuffle size={15} /> Shuffle all</button>} />
-    <div className="library-toolbar"><label className="filter-input"><Search size={16} /><input placeholder="Filter your likes" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="toggle-control"><input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /><span className="toggle-track" /><span>All liked videos</span></label><div className="toolbar-spacer" /><label className="sort-select"><SlidersHorizontal size={15} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="recent">Video release date</option><option value="title">Title</option><option value="artist">Artist</option><option value="duration">Duration</option></select><ChevronDown size={14} /></label><div className="view-toggle"><button aria-label="Grid view" className={layout === "grid" ? "active" : ""} onClick={() => setLayout("grid")}><div className="grid-glyph" /></button><button aria-label="List view" className={layout === "list" ? "active" : ""} onClick={() => setLayout("list")}><ListMusic size={17} /></button></div></div>
+    <PageIntro eyebrow="THE GOOD STUFF" title="Liked music" description={`${visible.length} ${all ? "liked videos" : "music picks"} from your YouTube library.`} action={<button className="primary-btn compact" disabled={!visible.length} onClick={() => { const picks = shuffled(visible); usePlayer.getState().playNow(picks[0], picks); }}><Shuffle size={15} /> Shuffle all</button>} />
+    <div className="library-toolbar"><label className="filter-input"><Search size={16} /><input placeholder="Filter your likes" value={query} onChange={(event) => setQuery(event.target.value)} /></label><label className="toggle-control"><input type="checkbox" checked={all} onChange={(event) => setAll(event.target.checked)} /><span className="toggle-track" /><span>All liked videos</span></label><div className="toolbar-spacer" /><label className="sort-select"><SlidersHorizontal size={15} /><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="recent">Video release date</option><option value="title">Title</option><option value="artist">Artist</option><option value="duration">Duration</option></select><ChevronDown size={14} /></label><div className="view-toggle"><button aria-label="Grid view" className={layout === "grid" ? "active" : ""} onClick={() => { setLayout("grid"); localStorage.setItem("sonora-liked-layout", "grid"); }}><div className="grid-glyph" /></button><button aria-label="List view" className={layout === "list" ? "active" : ""} onClick={() => { setLayout("list"); localStorage.setItem("sonora-liked-layout", "list"); }}><ListMusic size={17} /></button></div></div>
     {!visible.length ? <EmptyState icon={<Music2 />} title="No music in this view" body={all ? "Try a different search." : "Turn on all liked videos to include your non-music likes."} /> : <VirtualTrackCollection tracks={visible} layout={layout} />}
     <div className="data-note"><CircleHelp size={15} /> YouTube’s API does not expose when a video was liked or a separate YouTube Music library. The default order follows YouTube’s results; date sorting uses video release date.</div>
   </div>;
@@ -309,7 +320,10 @@ function LikedPage({ tracks, loading, error }: { tracks: Track[]; loading: boole
 
 function TrackListRow({ track, list, index }: { track: Track; list: Track[]; index: number }) {
   const active = usePlayer((state) => state.queue[state.currentIndex]?.id === track.id);
-  return <div className={`track-list-row ${active ? "is-current" : ""}`}><span className="row-index">{String(index + 1).padStart(2, "0")}</span><button className="list-cover" onClick={() => usePlayer.getState().playNow(track, list)}>{thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <Music2 size={16} />}</button><div className="list-track-copy"><b>{track.title}</b><span>{artistFromChannel(track.channelTitle)}</span></div><span className="list-date">{track.publishedAt ? new Date(track.publishedAt).toLocaleDateString() : "—"}</span><span className="list-duration">{formatTime(parseDuration(track.duration))}</span><button className="add-btn" aria-label={`Add ${track.title} to queue`} onClick={() => usePlayer.getState().add(track)}><Plus size={16} /></button><button className="add-btn" aria-label={`Play ${track.title} next`} title="Play next" onClick={() => usePlayer.getState().playNext(track)}><SkipForward size={15} /></button></div>;
+  return <div className={`track-list-row ${active ? "is-current" : ""}`} onClick={(event) => {
+    if (event.target instanceof Element && event.target.closest("button, a")) return;
+    usePlayer.getState().playNow(track, list);
+  }}><span className="row-index">{String(index + 1).padStart(2, "0")}</span><button className="list-main" aria-label={`Play ${track.title}`} onClick={() => usePlayer.getState().playNow(track, list)}><span className="list-cover">{thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <Music2 size={16} />}</span><span className="list-track-copy"><b>{track.title}</b><span>{artistFromChannel(track.channelTitle)}</span></span></button><span className="list-date">{track.publishedAt ? new Date(track.publishedAt).toLocaleDateString() : "—"}</span><span className="list-duration">{formatTime(parseDuration(track.duration))}</span><button className="add-btn" aria-label={`Add ${track.title} to queue`} onClick={() => usePlayer.getState().add(track)}><Plus size={16} /></button><button className="add-btn" aria-label={`Play ${track.title} next`} title="Play next" onClick={() => usePlayer.getState().playNext(track)}><SkipForward size={15} /></button></div>;
 }
 
 function VirtualTrackCollection({ tracks, layout }: { tracks: Track[]; layout: "grid" | "list" }) {
@@ -495,6 +509,9 @@ function PlayerDock() {
   const ended = usePlayer((state) => state.next);
   const playerRef = useRef<YTPlayer | null>(null);
   const lastVideoId = useRef("");
+  const autoSkipPending = useRef(false);
+  const autoSkipAttempts = useRef(0);
+  const autoSkipTimer = useRef<number | null>(null);
   const embedNode = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
@@ -568,6 +585,10 @@ function PlayerDock() {
             const yt = window.YT;
             if (!yt) return;
             if (data === yt.PlayerState.PLAYING) {
+              autoSkipAttempts.current = 0;
+              autoSkipPending.current = false;
+              if (autoSkipTimer.current !== null) window.clearTimeout(autoSkipTimer.current);
+              autoSkipTimer.current = null;
               setPlaying(true);
               setError("");
               setDuration(target.getDuration());
@@ -577,8 +598,40 @@ function PlayerDock() {
               if (data === yt.PlayerState.ENDED) ended();
             }
           },
+          onAutoplayBlocked: () => {
+            setPlaying(false);
+            setError("Your browser blocked automatic playback. Press Play in the YouTube player or Sonora controls.");
+          },
           onError: ({ data }) => {
-            setError(data === 101 || data === 150 ? "This video cannot be embedded. Try another track or open it on YouTube." : `YouTube player error (${data}).`);
+            const unavailable = [2, 5, 100, 101, 150].includes(data);
+            const state = usePlayer.getState();
+            const failedTrack = state.queue[state.currentIndex];
+            const canAdvance = state.queue.length > 1
+              && (state.shuffle || state.currentIndex + 1 < state.queue.length || state.repeat === "all");
+            if (unavailable && failedTrack?.categoryId === "10" && canAdvance && !autoSkipPending.current) {
+              autoSkipAttempts.current += 1;
+              if (autoSkipAttempts.current >= state.queue.length) {
+                setPlaying(false);
+                setError("None of these liked videos could be played in the YouTube player.");
+                return;
+              }
+              autoSkipPending.current = true;
+              setPlaying(false);
+              setError("This liked video is unavailable here. Skipping to the next one…");
+              autoSkipTimer.current = window.setTimeout(() => {
+                autoSkipTimer.current = null;
+                autoSkipPending.current = false;
+                const current = usePlayer.getState();
+                if (current.queue[current.currentIndex]?.id === failedTrack.id) current.skipUnavailable();
+              }, 350);
+              return;
+            }
+            setPlaying(false);
+            setError(data === 101 || data === 150
+              ? "This video cannot be embedded. Try another track or open it on YouTube."
+              : data === 153
+                ? "YouTube could not verify the player request. Check the site's YouTube embed and referrer settings."
+                : `YouTube player error (${data}).`);
           },
         },
       });
@@ -595,7 +648,10 @@ function PlayerDock() {
         document.head.appendChild(script);
       }
     }
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (autoSkipTimer.current !== null) window.clearTimeout(autoSkipTimer.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -710,7 +766,7 @@ function PlayerDock() {
   const toggle = () => usePlayer.getState().toggle();
   const playPauseButton = <button className="player-control main-control" aria-label={isPlaying ? "Pause" : playerError.includes("tap") ? "Tap to play" : "Play"} onClick={toggle}>{isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button>;
 
-  return <div ref={dockRef} className={`dock-wrap ${isNowPlaying || playerExpanded || fullscreen ? "dock-expanded" : ""} ${fullscreen ? "dock-fullscreen" : ""} ${mode === "video" ? "video-mode" : "song-mode"}`}>
+  return <div ref={dockRef} className={`dock-wrap ${isNowPlaying ? "dock-now-playing" : playerExpanded || fullscreen ? "dock-expanded" : ""} ${fullscreen ? "dock-fullscreen" : ""} ${mode === "video" ? "video-mode" : "song-mode"}`}>
     <div className="dock-player">
       <div className="dock-topline"><span><span className={`sound-dot ${isPlaying ? "active" : ""}`} /> {isPlaying ? "NOW PLAYING" : track ? "READY WHEN YOU ARE" : "YOUR PLAYER"}<b className="dock-mobile-title">{track?.title ?? "Choose a track"}</b></span><div className="dock-top-actions"><button className="icon-btn" onClick={() => setQueueOpen((open) => !open)} aria-label="Toggle queue"><ListMusic size={16} /></button><button className="icon-btn" onClick={() => navigate(isNowPlaying ? "/" : "/now-playing")} aria-label={isNowPlaying ? "Minimize player" : "Open now playing"}>{isNowPlaying ? <X size={16} /> : <ArrowRight size={16} />}</button></div></div>
       {mode === "song" && <div className="mode-art"><div className="mode-art-backdrop" style={track && thumbnail(track) ? { backgroundImage: `url("${thumbnail(track)}")` } : undefined} />{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <div className="mode-art-fallback"><AudioLines size={27} /></div>}<div className="mode-art-copy"><span>SONG MODE</span><b>{track?.title ?? "A little space for music"}</b><small>{track ? artistFromChannel(track.channelTitle) : "Choose a track from your library"}</small></div></div>}

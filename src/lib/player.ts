@@ -44,6 +44,7 @@ type PlayerState = {
   playNow: (track: Track, list?: Track[]) => void;
   toggle: () => void;
   next: () => void;
+  skipUnavailable: () => void;
   previous: () => void;
   setMode: (mode: "song" | "video") => void;
   setShuffle: (shuffle: boolean) => void;
@@ -188,6 +189,28 @@ export const usePlayer = create<PlayerState>()(persist((set, get) => ({
       set({ isPlaying: false, shouldPlay: false });
     }
   },
+  skipUnavailable: () => set((state) => {
+    if (state.currentIndex < 0 || state.queue.length < 2) {
+      return { isPlaying: false, shouldPlay: false };
+    }
+    let nextIndex = -1;
+    if (state.shuffle) {
+      const candidates = state.queue.map((_, index) => index).filter((index) => index !== state.currentIndex);
+      nextIndex = candidates[Math.floor(Math.random() * candidates.length)] ?? -1;
+    } else if (state.currentIndex + 1 < state.queue.length) {
+      nextIndex = state.currentIndex + 1;
+    } else if (state.repeat === "all") {
+      nextIndex = 0;
+    }
+    if (nextIndex < 0) return { isPlaying: false, shouldPlay: false };
+    const track = state.queue[nextIndex];
+    return {
+      currentIndex: nextIndex,
+      history: [track, ...state.history.filter((item) => item.id !== track.id)].slice(0, 20),
+      shouldPlay: true,
+      error: "",
+    };
+  }),
   previous: () => {
     const { currentIndex, controller } = get();
     if (currentIndex < 0) return;

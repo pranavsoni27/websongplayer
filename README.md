@@ -8,7 +8,8 @@ Sonora is a responsive YouTube likes and playlists player. It reads a user's acc
 - Google OAuth authorization-code flow with HMAC-validated state and an AES-256-GCM encrypted, `HttpOnly`, `Secure`, `SameSite=Lax` refresh-token cookie.
 - Liked videos, personal playlists and playlist items; library search and optional submitted YouTube search.
 - A persistent YouTube player; queue add, play-next, remove, drag/button reorder and clear; shuffle/repeat; stop; seek and 10-second jumps; volume; playback speed; sleep timer; fullscreen; keyboard shortcuts; Song/Video sizing; and pause-on-hidden-page.
-- A virtualized liked-video grid/list and an IndexedDB library cache that expires after 30 days.
+- A virtualized liked-video list by default (with a remembered grid/list preference) and an IndexedDB library cache that expires after 30 days.
+- Queue playback advances automatically when a video ends and skips known-unplayable liked tracks where another track is available.
 - Local IndexedDB metadata cache with a 30-day expiry, local player preferences, app-shell PWA caching, and no media caching.
 - Dark and light themes, reduced-motion support, responsive layouts, Privacy and Terms screens.
 

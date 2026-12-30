@@ -65,6 +65,20 @@ describe("queue playback", () => {
     expect(usePlayer.getState().shouldPlay).toBe(true);
   });
 
+  it("advances to the next liked track when the current one ends", () => {
+    usePlayer.setState({ queue: [sample, { ...sample, id: "track-2" }], currentIndex: 0, repeat: "off" });
+    usePlayer.getState().next();
+    expect(usePlayer.getState().currentIndex).toBe(1);
+    expect(usePlayer.getState().shouldPlay).toBe(true);
+  });
+
+  it("skips an unavailable track even when repeat-one is selected", () => {
+    usePlayer.setState({ queue: [sample, { ...sample, id: "track-2" }], currentIndex: 0, repeat: "one" });
+    usePlayer.getState().skipUnavailable();
+    expect(usePlayer.getState().currentIndex).toBe(1);
+    expect(usePlayer.getState().shouldPlay).toBe(true);
+  });
+
   it("restarts the first track when previous is pressed near its beginning", () => {
     let seekedTo = -1;
     usePlayer.setState({

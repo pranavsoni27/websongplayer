@@ -12,6 +12,7 @@ declare global {
           onReady?: (event: { target: YTPlayer }) => void;
           onStateChange?: (event: { data: number; target: YTPlayer }) => void;
           onError?: (event: { data: number }) => void;
+          onAutoplayBlocked?: (event: { target: YTPlayer }) => void;
         };
       }) => YTPlayer;
       PlayerState: { ENDED: number; PLAYING: number; PAUSED: number; BUFFERING: number; CUED: number };
