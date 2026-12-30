@@ -1,0 +1,22 @@
+export type Thumbnail = { url: string; width?: number; height?: number };
+
+export type Track = {
+  id: string;
+  title: string;
+  channelTitle: string;
+  channelId: string;
+  publishedAt: string;
+  duration: string;
+  categoryId: string;
+  embeddable: boolean;
+  thumbnails: Record<string, Thumbnail>;
+};
+
+export type Playlist = {
+  id: string;
+  title: string;
+  description?: string;
+  thumbnails: Record<string, Thumbnail>;
+};
+
+export type PageKey = "home" | "liked" | "playlists" | "artists" | "search" | "settings" | "privacy" | "terms" | "now-playing";

@@ -1,0 +1,17 @@
+{
+  "name": "Sonora — your personal music library",
+  "short_name": "Sonora",
+  "description": "A personal YouTube-powered music library.",
+  "theme_color": "#11110f",
+  "background_color": "#11110f",
+  "display": "standalone",
+  "start_url": "/",
+  "icons": [
+    {
+      "src": "/sonora.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
