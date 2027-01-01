@@ -317,6 +317,9 @@ kbd { margin-left: 22px; color: var(--quiet); font-size: 9px; }
 .fatal-fallback .secondary-btn { color: var(--text); }
 
 .dock-wrap { position: fixed; z-index: 30; right: 22px; bottom: 19px; width: 308px; color: var(--text); }
+.dock-wrap.dock-closed { visibility: hidden; pointer-events: none; }
+.dock-reopen { position: fixed; z-index: 30; right: 22px; bottom: 19px; display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid rgba(224, 231, 205, .2); border-radius: 50%; color: var(--accent); background: #191a17; box-shadow: 0 8px 28px #0007; cursor: pointer; }
+.dock-reopen:hover { background: #252720; }
 .dock-wrap:not(.dock-expanded):not(.dock-now-playing) .mode-art { display: none; }
 .dock-wrap.dock-now-playing { z-index: 11; inset: 72px 0 0 238px; width: auto; padding: 17px 25px 24px; overflow: auto; background: var(--bg); transform: none; }
 .dock-now-playing .dock-player { display: grid; width: 100%; height: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto auto auto; gap: 0 18px; padding: clamp(14px, 2vw, 28px); border-radius: 16px; box-shadow: none; }
@@ -478,6 +481,7 @@ kbd { margin-left: 22px; color: var(--quiet); font-size: 9px; }
   .page { padding: 28px 22px 490px; }
   .page-scroll { min-height: calc(100vh - 64px); }
   .dock-wrap { right: 16px; bottom: 17px; width: 286px; }
+  .dock-reopen { right: 16px; bottom: calc(65px + env(safe-area-inset-bottom)); }
   .dock-wrap.dock-now-playing { inset: 64px 0 calc(56px + env(safe-area-inset-bottom)) 0; padding: 10px 12px 12px; }
   .dock-now-playing .dock-player { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto auto auto; gap: 0; }
   .dock-now-playing .mode-art { grid-column: 1; grid-row: 2; }
@@ -556,6 +560,7 @@ kbd { margin-left: 22px; color: var(--quiet); font-size: 9px; }
   .playlist-detail-head p { font-size: 9px; }
   .playlist-detail-head .primary-btn { min-height: 32px; }
   .dock-wrap:not(.dock-expanded):not(.dock-now-playing) { right: 50%; bottom: calc(63px + env(safe-area-inset-bottom)); width: min(288px, calc(100vw - 28px)); transform: translateX(50%); }
+  .dock-reopen { right: 50%; bottom: calc(63px + env(safe-area-inset-bottom)); transform: translateX(50%); }
   .dock-wrap.dock-now-playing { inset: 58px 0 calc(55px + env(safe-area-inset-bottom)) 0; padding: 8px; }
   .dock-now-playing .dock-player { padding: 9px; }
   .dock-now-playing .mode-art { height: 112px; min-height: 112px; flex-direction: row; justify-content: flex-start; padding: 8px; }

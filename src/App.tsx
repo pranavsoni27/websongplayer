@@ -583,6 +583,7 @@ function PlayerDock() {
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(75);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [dockOpen, setDockOpen] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [sleepMinutes, setSleepMinutes] = useState(0);
@@ -766,6 +767,10 @@ function PlayerDock() {
   }, [controller, track?.id, shouldPlay]);
 
   useEffect(() => {
+    if (shouldPlay) setDockOpen(true);
+  }, [shouldPlay]);
+
+  useEffect(() => {
     const interval = window.setInterval(() => {
       if (!controller || !track) return;
       const current = controller.getCurrentTime();
@@ -856,6 +861,12 @@ function PlayerDock() {
     }
   };
   const toggle = () => usePlayer.getState().toggle();
+  const closePlayer = () => {
+    if (document.fullscreenElement === dockRef.current) void document.exitFullscreen();
+    usePlayer.getState().stop();
+    setPlayerExpanded(false);
+    setDockOpen(false);
+  };
   const toggleNowPlaying = () => {
     if (!isNowPlaying) {
       sessionStorage.setItem("sonora-player-return", `${location.pathname}${location.search}${location.hash}`);
@@ -868,12 +879,13 @@ function PlayerDock() {
   };
   const playPauseButton = <button className="player-control main-control" aria-label={isPlaying ? "Pause" : playerError.includes("tap") ? "Tap to play" : "Play"} onClick={toggle}>{isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}</button>;
 
-  return <div ref={dockRef} className={`dock-wrap ${isNowPlaying ? "dock-now-playing" : playerExpanded || fullscreen ? "dock-expanded" : ""} ${fullscreen ? "dock-fullscreen" : ""} ${mode === "video" ? "video-mode" : "song-mode"}`}>
+  return <>
+    <div ref={dockRef} className={`dock-wrap ${!dockOpen ? "dock-closed" : ""} ${isNowPlaying ? "dock-now-playing" : playerExpanded || fullscreen ? "dock-expanded" : ""} ${fullscreen ? "dock-fullscreen" : ""} ${mode === "video" ? "video-mode" : "song-mode"}`}>
     <div className={`dock-player ${moreOpen ? "has-controls-popover" : ""}`}>
-      <div className="dock-topline"><span><span className={`sound-dot ${isPlaying ? "active" : ""}`} /> {isPlaying ? "NOW PLAYING" : track ? "READY WHEN YOU ARE" : "YOUR PLAYER"}<b className="dock-mobile-title">{track?.title ?? "Choose a track"}</b></span><div className="dock-top-actions"><button className="icon-btn" onClick={() => setQueueOpen((open) => !open)} aria-label="Toggle queue"><ListMusic size={16} /></button><button className="icon-btn" onClick={toggleNowPlaying} aria-label={isNowPlaying ? "Return to previous page" : "Open now playing"}>{isNowPlaying ? <X size={16} /> : <ArrowRight size={16} />}</button></div></div>
+    <div className="dock-topline"><span><span className={`sound-dot ${isPlaying ? "active" : ""}`} /> {isPlaying ? "NOW PLAYING" : track ? "READY WHEN YOU ARE" : "YOUR PLAYER"}<b className="dock-mobile-title">{track?.title ?? "Choose a track"}</b></span><div className="dock-top-actions"><button className="icon-btn" onClick={() => setQueueOpen((open) => !open)} aria-label="Toggle queue"><ListMusic size={16} /></button><button className="icon-btn" onClick={toggleNowPlaying} aria-label={isNowPlaying ? "Return to previous page" : "Open now playing"}>{isNowPlaying ? <X size={16} /> : <ArrowRight size={16} />}</button><button className="icon-btn" onClick={closePlayer} aria-label="Close player"><X size={16} /></button></div></div>
       {mode === "song" && <div className="mode-art"><div className="mode-art-backdrop" style={track && thumbnail(track) ? { backgroundImage: `url("${thumbnail(track)}")` } : undefined} />{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <div className="mode-art-fallback"><AudioLines size={27} /></div>}<div className="mode-art-copy"><span>SONG MODE</span><b>{track?.title ?? "A little space for music"}</b><small>{track ? artistFromChannel(track.channelTitle) : "Choose a track from your library"}</small></div></div>}
       <div className="embed-frame"><div ref={embedNode} id="sonora-yt-player" /></div>
-      <div className="dock-trackline"><div className="dock-art">{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <AudioLines size={16} />}</div><div className="dock-trackcopy"><b>{track?.title ?? "Choose a track"}</b><span>{track ? artistFromChannel(track.channelTitle) : "Your YouTube library"}</span></div>{playPauseButton}<button className="player-control" aria-label="Next track" onClick={() => usePlayer.getState().next()}><SkipForward size={17} /></button></div>
+      <div className="dock-trackline"><div className="dock-art">{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <AudioLines size={16} />}</div><div className="dock-trackcopy"><b>{track?.title ?? "Choose a track"}</b><span>{track ? artistFromChannel(track.channelTitle) : "Your YouTube library"}</span></div></div>
       <div className="dock-seek"><span>{formatTime(time)}</span><button aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => controller?.seekTo(Math.max(0, time - 10), true)}>−10</button><input aria-label="Seek" type="range" min="0" max={Math.max(duration, 1)} value={Math.min(time, duration || 0)} onChange={(event) => controller?.seekTo(Number(event.target.value), true)} /><button aria-label="Forward 10 seconds" title="Forward 10 seconds" onClick={() => controller?.seekTo(Math.min(duration || time + 10, time + 10), true)}>+10</button><span>{formatTime(duration)}</span></div>
       <div className="dock-controls">
         <button className="player-control subtle" aria-label="Stop" title="Stop" onClick={() => usePlayer.getState().stop()}><StopCircle size={15} /></button>
@@ -895,7 +907,9 @@ function PlayerDock() {
     </div>
     {queueOpen && <div className="queue-panel"><div className="queue-heading"><div><span className="eyebrow">UP NEXT</span><b>Your queue <small>{queue.length}</small></b></div><button className="icon-btn" aria-label="Clear queue" onClick={() => usePlayer.getState().clear()}><X size={16} /></button></div>{queue.length ? <div className="queue-list">{queue.map((item, index) => <div key={`${item.id}-${index}`} draggable onDragStart={() => { dragIndex.current = index; }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (dragIndex.current !== null) usePlayer.getState().move(dragIndex.current, index); dragIndex.current = null; }} onDragEnd={() => { dragIndex.current = null; }} className={index === currentIndex ? "queue-item queue-current" : "queue-item"}><span className="queue-number">{index === currentIndex && isPlaying ? <AudioLines size={14} /> : String(index + 1).padStart(2, "0")}</span><button className="queue-title" onClick={() => usePlayer.getState().playNow(item, queue)}><b>{item.title}</b><span>{artistFromChannel(item.channelTitle)}</span></button><div className="queue-actions"><button className="icon-btn" aria-label={`Move ${item.title} up`} disabled={index === 0} onClick={() => usePlayer.getState().move(index, index - 1)}><ArrowUp size={13} /></button><button className="icon-btn" aria-label={`Move ${item.title} down`} disabled={index === queue.length - 1} onClick={() => usePlayer.getState().move(index, index + 1)}><ArrowDown size={13} /></button><button className="icon-btn" aria-label={`Remove ${item.title}`} onClick={() => usePlayer.getState().remove(item.id)}><X size={14} /></button></div></div>)}</div> : <p className="queue-empty">Add a song from your library to get started.</p>}</div>}
     {lastError && <span className="sr-only" aria-live="polite">{lastError}</span>}
-  </div>;
+  </div>
+  {!dockOpen && <button className="dock-reopen" aria-label="Open player" onClick={() => setDockOpen(true)}><AudioLines size={18} /></button>}
+  </>;
 }
 
 function LoadingPage() {
