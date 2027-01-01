@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapVideo } from "./api";
+import { mapVideo } from "../../netlify/functions/api";
 
 describe("YouTube video statistics", () => {
   it("maps available like and comment counts to numbers", () => {
