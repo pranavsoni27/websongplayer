@@ -77,7 +77,9 @@ export const usePlayer = create<PlayerState>()(persist((set, get) => ({
   playbackRate: 1,
   controller: null,
   error: "",
-  setController: (controller) => set({ controller, isReady: Boolean(controller) }),
+  setController: (controller) => set(controller
+    ? { controller, isReady: true }
+    : { controller: null, isReady: false, isPlaying: false, shouldPlay: false, loadedTrackId: "" }),
   setReady: (isReady) => set({ isReady }),
   setPlaying: (isPlaying) => set({ isPlaying, shouldPlay: false }),
   setError: (error) => set({ error }),
@@ -119,13 +121,10 @@ export const usePlayer = create<PlayerState>()(persist((set, get) => ({
     const queue = list?.length ? list : get().queue;
     const found = queue.findIndex((item) => item.id === track.id);
     const nextQueue = found >= 0 ? queue : [track, ...queue];
-    const controller = get().controller;
-    controller?.loadVideoById(track.id);
     set({
       queue: nextQueue,
       history: [track, ...get().history.filter((item) => item.id !== track.id)].slice(0, 20),
       currentIndex: found >= 0 ? found : 0,
-      loadedTrackId: controller ? track.id : get().loadedTrackId,
       shouldPlay: true,
       error: "",
     });

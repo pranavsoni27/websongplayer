@@ -625,6 +625,7 @@ function PlayerDock() {
   const [sleepRemaining, setSleepRemaining] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [lastError, setLastError] = useState("");
+  const [availableRates, setAvailableRates] = useState([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
   const isPlaying = usePlayer((state) => state.isPlaying);
   const playerError = usePlayer((state) => state.error);
   const shuffle = usePlayer((state) => state.shuffle);
@@ -637,19 +638,16 @@ function PlayerDock() {
   const ended = usePlayer((state) => state.next);
   const playerRef = useRef<YTPlayer | null>(null);
   const lastVideoId = useRef("");
+  const playerReadyRef = useRef(false);
   const autoSkipPending = useRef(false);
   const autoSkipAttempts = useRef(0);
   const autoSkipTimer = useRef<number | null>(null);
-  const embedNode = useRef<HTMLDivElement>(null);
+  const playerHost = useRef<HTMLDivElement>(null);
+  const playerMount = useRef<HTMLDivElement | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<number | null>(null);
   const sleepDeadlineRef = useRef(0);
   const dragIndex = useRef<number | null>(null);
-  const ratesFromPlayer = typeof playerRef.current?.getAvailablePlaybackRates === "function"
-    ? playerRef.current.getAvailablePlaybackRates()
-    : [];
-  const availableRates = ratesFromPlayer.length ? ratesFromPlayer : [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
-
   const setSleepTimer = (minutes: number) => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = null;
@@ -674,14 +672,20 @@ function PlayerDock() {
 
   useEffect(() => {
     let active = true;
+    let initializationTimer: number | null = null;
     const ready = () => {
-      if (!active || !window.YT || !embedNode.current || playerRef.current) return;
-      playerRef.current = new window.YT.Player(embedNode.current, {
+      if (!active || !window.YT || !playerHost.current || playerRef.current) return;
+      const mount = document.createElement("div");
+      playerHost.current.appendChild(mount);
+      playerMount.current = mount;
+      playerRef.current = new window.YT.Player(mount, {
         width: "100%",
         height: "100%",
         playerVars: { playsinline: 1, controls: 1, rel: 0, origin: window.location.origin, enablejsapi: 1 },
         events: {
           onReady: ({ target }) => {
+            if (!active) return;
+            playerReadyRef.current = true;
             const bridge = {
               loadVideoById: (id: string) => target.loadVideoById(id),
               cueVideoById: (id: string) => target.cueVideoById(id),
@@ -698,6 +702,8 @@ function PlayerDock() {
               },
             };
             target.setVolume(volume);
+            const rates = target.getAvailablePlaybackRates();
+            if (rates.length > 0) setAvailableRates(rates);
             setController(bridge);
             const currentTrack = usePlayer.getState().queue[usePlayer.getState().currentIndex];
             const saved = localStorage.getItem("sonora-position");
@@ -710,6 +716,7 @@ function PlayerDock() {
             }
           },
           onStateChange: ({ data, target }) => {
+            if (!active) return;
             const yt = window.YT;
             if (!yt) return;
             if (data === yt.PlayerState.PLAYING) {
@@ -727,10 +734,12 @@ function PlayerDock() {
             }
           },
           onAutoplayBlocked: () => {
+            if (!active) return;
             setPlaying(false);
             setError("Your browser blocked automatic playback. Press Play in the YouTube player or Sonora controls.");
           },
           onError: ({ data }) => {
+            if (!active) return;
             const unavailable = [2, 5, 100, 101, 150].includes(data);
             const state = usePlayer.getState();
             const failedTrack = state.queue[state.currentIndex];
@@ -764,21 +773,39 @@ function PlayerDock() {
         },
       });
     };
-    if (window.YT?.Player) ready();
+    const initialize = () => {
+      if (!active || initializationTimer !== null) return;
+      initializationTimer = window.setTimeout(() => {
+        initializationTimer = null;
+        ready();
+      }, 0);
+    };
+    if (window.YT?.Player) initialize();
     else {
       const existing = document.querySelector<HTMLScriptElement>('script[src="https://www.youtube.com/iframe_api"]');
-      window.onYouTubeIframeAPIReady = ready;
+      window.onYouTubeIframeAPIReady = initialize;
       if (!existing) {
         const script = document.createElement("script");
         script.src = "https://www.youtube.com/iframe_api";
         script.async = true;
-        script.onerror = () => setError("Could not load the YouTube player. Check your connection.");
+        script.onerror = () => {
+          if (active) setError("Could not load the YouTube player. Check your connection.");
+        };
         document.head.appendChild(script);
       }
     }
     return () => {
       active = false;
+      if (initializationTimer !== null) window.clearTimeout(initializationTimer);
+      if (window.onYouTubeIframeAPIReady === initialize) window.onYouTubeIframeAPIReady = undefined;
       if (autoSkipTimer.current !== null) window.clearTimeout(autoSkipTimer.current);
+      const player = playerRef.current;
+      playerRef.current = null;
+      if (playerReadyRef.current && player?.getIframe().isConnected) player.destroy();
+      playerReadyRef.current = false;
+      playerMount.current?.remove();
+      playerMount.current = null;
+      setController(null);
     };
   }, []);
 
@@ -919,7 +946,7 @@ function PlayerDock() {
     <div className={`dock-player ${moreOpen ? "has-controls-popover" : ""}`}>
     <div className="dock-topline"><span><span className={`sound-dot ${isPlaying ? "active" : ""}`} /> {isPlaying ? "NOW PLAYING" : track ? "READY WHEN YOU ARE" : "YOUR PLAYER"}<b className="dock-mobile-title">{track?.title ?? "Choose a track"}</b></span><div className="dock-top-actions"><button className="icon-btn" onClick={() => setQueueOpen((open) => !open)} aria-label="Toggle queue"><ListMusic size={16} /></button><button className="icon-btn" onClick={toggleNowPlaying} aria-label={isNowPlaying ? "Return to previous page" : "Open now playing"}>{isNowPlaying ? <X size={16} /> : <ArrowRight size={16} />}</button><button className="icon-btn" onClick={closePlayer} aria-label="Close player"><X size={16} /></button></div></div>
       {mode === "song" && <div className="mode-art"><div className="mode-art-backdrop" style={track && thumbnail(track) ? { backgroundImage: `url("${thumbnail(track)}")` } : undefined} />{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <div className="mode-art-fallback"><AudioLines size={27} /></div>}<div className="mode-art-copy"><span>SONG MODE</span><b>{track?.title ?? "A little space for music"}</b><small>{track ? artistFromChannel(track.channelTitle) : "Choose a track from your library"}</small></div></div>}
-      <div className="embed-frame"><div ref={embedNode} id="sonora-yt-player" /></div>
+      <div className="embed-frame"><div className="yt-player-host" ref={playerHost} /></div>
       <div className="dock-trackline"><div className="dock-art">{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <AudioLines size={16} />}</div><div className="dock-trackcopy"><b>{track?.title ?? "Choose a track"}</b><span>{track ? artistFromChannel(track.channelTitle) : "Your YouTube library"}</span></div></div>
       <div className="dock-seek"><span>{formatTime(time)}</span><button aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => controller?.seekTo(Math.max(0, time - 10), true)}>−10</button><input aria-label="Seek" type="range" min="0" max={Math.max(duration, 1)} value={Math.min(time, duration || 0)} onChange={(event) => controller?.seekTo(Number(event.target.value), true)} /><button aria-label="Forward 10 seconds" title="Forward 10 seconds" onClick={() => controller?.seekTo(Math.min(duration || time + 10, time + 10), true)}>+10</button><span>{formatTime(duration)}</span></div>
       <div className="dock-controls">

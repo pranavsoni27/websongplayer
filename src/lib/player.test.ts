@@ -50,6 +50,36 @@ describe("queue shuffle", () => {
 });
 
 describe("queue playback", () => {
+  it("defers video loading to the player component", () => {
+    let loadedTrackId = "";
+    usePlayer.setState({
+      queue: [],
+      history: [],
+      currentIndex: -1,
+      loadedTrackId: "",
+      isReady: true,
+      shouldPlay: false,
+      controller: {
+        loadVideoById: (id) => { loadedTrackId = id; },
+        cueVideoById: () => undefined,
+        playVideo: () => undefined,
+        pauseVideo: () => undefined,
+        stopVideo: () => undefined,
+        seekTo: () => undefined,
+        setVolume: () => undefined,
+        getCurrentTime: () => 0,
+        getDuration: () => 0,
+        getPlaybackRate: () => 1,
+        setPlaybackRate: () => undefined,
+      },
+    });
+
+    usePlayer.getState().playNow(sample, [sample]);
+
+    expect(loadedTrackId).toBe("");
+    expect(usePlayer.getState().shouldPlay).toBe(true);
+  });
+
   it("records tracks in a deduplicated recent-played list", () => {
     usePlayer.setState({ queue: [], history: [], currentIndex: -1, controller: null });
     usePlayer.getState().playNow(sample, [sample]);
