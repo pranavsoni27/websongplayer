@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { FormEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type { ErrorInfo, FormEvent, KeyboardEvent as ReactKeyboardEvent, PropsWithChildren, ReactNode } from "react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AudioLines, ChevronDown, CircleHelp, Clock3, Disc3, ExternalLink,
   Heart, Home, ListMusic, LoaderCircle, LogOut, Menu, Moon, MoreHorizontal, Music2, Pause, Play, Plus,
-  Repeat2, Search, Settings, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Sun, Volume2, VolumeX, X,
+  Repeat2, Search, Settings, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Sun, TriangleAlert, Volume2, VolumeX, X,
   StopCircle, Maximize, Minimize,
 } from "lucide-react";
 import { api, artistFromChannel, clearSnapshots, formatTime, getCached, getPlaylists, getTracks, parseDuration, purgeExpiredSnapshots, saveSnapshot, thumbnailUrl } from "./lib/api";
@@ -63,7 +63,7 @@ function App() {
   const [reconnect, setReconnect] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">(() =>
     localStorage.getItem("sonora-theme") === "light" ? "light" : "dark");
-  const [mobileMenu, setMobileMenu] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 850);
   const session = useQuery({
     queryKey: ["session"],
     queryFn: () => api<{ connected: boolean }>("session"),
@@ -76,6 +76,7 @@ function App() {
   const { tracks, playlists } = useLibrary(connected);
   const playerMode = usePlayer((state) => state.mode);
   const [unavailableCount, setUnavailableCount] = useState(0);
+  const [unavailableOpen, setUnavailableOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -102,7 +103,10 @@ function App() {
   }, []);
   useEffect(() => {
     const closeMenu = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileMenu(false);
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+        setUnavailableOpen(false);
+      }
     };
     window.addEventListener("keydown", closeMenu);
     return () => window.removeEventListener("keydown", closeMenu);
@@ -137,36 +141,39 @@ function App() {
   const sync = async () => {
     await Promise.all([tracks.refetch({ throwOnError: true }), playlists.refetch({ throwOnError: true })]);
   };
+  const closeSidebarOnMobile = () => {
+    if (window.innerWidth <= 850) setSidebarOpen(false);
+  };
 
   return (
-    <div className="app-shell" data-theme={theme}>
-      <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
-        <div className="brand"><div className="brand-mark"><AudioLines size={20} /></div><span>sonora</span><button type="button" className="icon-btn sidebar-close" aria-label="Close menu" onClick={() => setMobileMenu(false)}><X size={18} /></button></div>
+    <div className={`app-shell ${sidebarOpen ? "sidebar-open" : "sidebar-collapsed"}`} data-theme={theme}>
+      <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
+        <div className="brand"><div className="brand-mark"><AudioLines size={20} /></div><span>sonora</span></div>
         <div className="side-label">YOUR SPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
           {navItems.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} onClick={() => setMobileMenu(false)} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
+            <NavLink key={to} to={to} end={end} onClick={closeSidebarOnMobile} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}>
               <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
             </NavLink>
           ))}
-          <NavLink to="/search" onClick={() => setMobileMenu(false)} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}><Search size={18} /><span>Search</span></NavLink>
+          <NavLink to="/search" onClick={closeSidebarOnMobile} className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}><Search size={18} /><span>Search</span></NavLink>
         </nav>
         <div className="side-divider" />
         <div className="side-label side-label-row">YOUR PLAYLISTS <span>{playlists.data?.length ?? 0}</span></div>
         <nav className="playlist-nav">
-          {(playlists.data ?? []).slice(0, 7).map((playlist) => <Link key={playlist.id} to={`/playlist/${playlist.id}`} onClick={() => setMobileMenu(false)}>{playlist.title}</Link>)}
+          {(playlists.data ?? []).slice(0, 7).map((playlist) => <Link key={playlist.id} to={`/playlist/${playlist.id}`} onClick={closeSidebarOnMobile}>{playlist.title}</Link>)}
           {!playlists.data?.length && <span className="side-empty">Your playlists will appear here</span>}
         </nav>
         <div className="sidebar-bottom">
           <div className="connection"><span className="connection-dot" /> Connected to YouTube</div>
-          <NavLink to="/settings" className="nav-link" onClick={() => setMobileMenu(false)}><Settings size={18} /><span>Settings</span></NavLink>
+          <NavLink to="/settings" className="nav-link" onClick={closeSidebarOnMobile}><Settings size={18} /><span>Settings</span></NavLink>
         </div>
       </aside>
-      {mobileMenu && <button className="scrim" onClick={() => setMobileMenu(false)} aria-label="Close navigation" />}
+      {sidebarOpen && <button className="scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" />}
 
       <main className={`main-content ${location.pathname === "/now-playing" ? "main-now-playing" : ""}`}>
         <header className="topbar">
-          <div className="topbar-left"><button type="button" className="icon-btn menu-toggle" aria-label={mobileMenu ? "Close menu" : "Open menu"} aria-expanded={mobileMenu} onClick={() => setMobileMenu((open) => !open)}><Menu size={20} /></button><div className="breadcrumb">Your library <span>/</span> <b>{pageTitle(location.pathname)}</b></div></div>
+          <div className="topbar-left"><button type="button" className="icon-btn menu-toggle" aria-label={sidebarOpen ? "Close menu" : "Open menu"} aria-expanded={sidebarOpen} onClick={() => setSidebarOpen((open) => !open)}>{sidebarOpen ? <X size={20} /> : <Menu size={20} />}</button><div className="breadcrumb">Your library <span>/</span> <b>{pageTitle(location.pathname)}</b></div></div>
           <div className="topbar-actions">
             <Link to="/search" className="top-search" aria-label="Search your library"><Search size={16} /><span>Find a song, artist…</span><kbd>⌘ K</kbd></Link>
             <div className="mode-toggle" aria-label="Player mode">
@@ -174,6 +181,16 @@ function App() {
               <button className={playerMode === "video" ? "selected" : ""} onClick={() => usePlayer.getState().setMode("video")}><Disc3 size={14} /> Video</button>
             </div>
             <button className="icon-btn theme-toggle" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button>
+            {unavailableCount > 0 && <div className="unavailable-alert">
+              <button className="icon-btn unavailable-alert-trigger" type="button" aria-label={`Show ${unavailableCount} unavailable liked videos`} aria-expanded={unavailableOpen} onClick={() => setUnavailableOpen((open) => !open)}>
+                <TriangleAlert size={18} /><span className="unavailable-alert-count" aria-hidden="true">{unavailableCount > 99 ? "99+" : unavailableCount}</span>
+              </button>
+              {unavailableOpen && <div className="unavailable-alert-panel" id="unavailable-alert-panel" role="status">
+                <div className="unavailable-alert-heading"><TriangleAlert size={16} /><b>Unavailable videos</b><button className="icon-btn" type="button" aria-label="Dismiss unavailable-video alert" onClick={() => { setUnavailableCount(0); setUnavailableOpen(false); }}><X size={15} /></button></div>
+                <p>{unavailableCount} liked video{unavailableCount === 1 ? "" : "s"} cannot be embedded and were left out.</p>
+                <a href="https://www.youtube.com/playlist?list=LL" target="_blank" rel="noreferrer">Open your likes on YouTube <ExternalLink size={12} /></a>
+              </div>}
+            </div>}
           </div>
         </header>
         {offlineFallback && <div className="offline-banner" role="status">Offline — showing the library cached on this device. Playback and sync need a connection.</div>}
@@ -192,10 +209,9 @@ function App() {
             <Route path="*" element={<HomePage tracks={libraryTracks} loading={tracks.isLoading} error={tracks.error} playlists={playlists.data ?? []} />} />
           </Routes>
         </div>
-        {unavailableCount > 0 && <div className="skipped-notice" role="status">{unavailableCount} liked video{unavailableCount === 1 ? "" : "s"} cannot be embedded and were left out. <a href="https://www.youtube.com/playlist?list=LL" target="_blank" rel="noreferrer">Open your likes on YouTube <ExternalLink size={12} /></a><button aria-label="Dismiss unavailable videos notice" onClick={() => setUnavailableCount(0)}><X size={13} /></button></div>}
       </main>
-      <PlayerDock />
-      <nav className="mobile-nav" aria-label="Mobile navigation">{navItems.slice(0, 4).map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={() => setMobileMenu(false)} className={({ isActive }) => isActive ? "mobile-active" : ""}><Icon size={19} /><span>{label === "Liked music" ? "Liked" : label}</span></NavLink>)}</nav>
+      <PlayerDockBoundary><PlayerDock /></PlayerDockBoundary>
+      <nav className="mobile-nav" aria-label="Mobile navigation">{navItems.slice(0, 4).map(({ to, label, icon: Icon, end }) => <NavLink key={to} to={to} end={end} onClick={closeSidebarOnMobile} className={({ isActive }) => isActive ? "mobile-active" : ""}><Icon size={19} /><span>{label === "Liked music" ? "Liked" : label}</span></NavLink>)}</nav>
     </div>
   );
 }
@@ -571,6 +587,25 @@ function NowPlayingPage() {
   </div>;
 }
 
+class PlayerDockBoundary extends Component<PropsWithChildren, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error("Sonora could not render its player.", error, errorInfo);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return <div className="player-fallback" role="alert"><TriangleAlert size={16} /><span>Player controls couldn’t load. Reload Sonora to try again.</span><button type="button" onClick={() => window.location.reload()}>Reload</button></div>;
+    }
+    return this.props.children;
+  }
+}
+
 function PlayerDock() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -581,7 +616,7 @@ function PlayerDock() {
   const shouldPlay = usePlayer((state) => state.shouldPlay);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(75);
+  const [volume, setVolume] = useState(100);
   const [queueOpen, setQueueOpen] = useState(false);
   const [dockOpen, setDockOpen] = useState(false);
   const [playerExpanded, setPlayerExpanded] = useState(false);
@@ -823,7 +858,7 @@ function PlayerDock() {
       if (event.key.toLowerCase() === "n") usePlayer.getState().next();
       if (event.key.toLowerCase() === "p") usePlayer.getState().previous();
       if (event.key.toLowerCase() === "m") {
-        const nextVolume = volume === 0 ? 75 : 0;
+        const nextVolume = volume === 0 ? 100 : 0;
         setVolume(nextVolume);
         controller?.setVolume(nextVolume);
       }
@@ -894,7 +929,7 @@ function PlayerDock() {
         {playPauseButton}
         <button className="player-control" aria-label="Next track" onClick={() => usePlayer.getState().next()}><SkipForward size={17} /></button>
         <button className={`player-control subtle ${repeat !== "off" ? "control-on" : ""}`} aria-label={`Repeat ${repeat}`} onClick={() => usePlayer.getState().cycleRepeat()}><Repeat2 size={15} /><small>{repeat === "one" ? "1" : ""}</small></button>
-        <div className="volume-control"><button className="player-control subtle" aria-label={volume ? "Mute" : "Unmute"} onClick={() => { const next = volume ? 0 : 75; setVolume(next); controller?.setVolume(next); }}>{volume ? <Volume2 size={15} /> : <VolumeX size={15} />}</button><input aria-label="Volume" type="range" min="0" max="100" value={volume} onChange={(event) => { const next = Number(event.target.value); setVolume(next); controller?.setVolume(next); }} /></div>
+        <div className="volume-control"><button className="player-control subtle" aria-label={volume ? "Mute" : "Unmute"} onClick={() => { const next = volume ? 0 : 100; setVolume(next); controller?.setVolume(next); }}>{volume ? <Volume2 size={15} /> : <VolumeX size={15} />}</button><input aria-label="Volume" type="range" min="0" max="100" value={volume} onChange={(event) => { const next = Number(event.target.value); setVolume(next); controller?.setVolume(next); }} /></div>
         <button className="player-control subtle" aria-label="More player controls" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}><MoreHorizontal size={17} /></button>
       </div>
       {moreOpen && <div className="controls-popover">
