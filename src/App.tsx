@@ -6,10 +6,11 @@ import type { ErrorInfo, FormEvent, KeyboardEvent as ReactKeyboardEvent, PropsWi
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AudioLines, ChevronDown, CircleHelp, Clock3, Disc3, ExternalLink,
   Heart, Home, ListMusic, LoaderCircle, LogOut, Menu, Moon, MoreHorizontal, Music2, Pause, Play, Plus,
-  Repeat2, Search, Settings, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Sun, TriangleAlert, Volume2, VolumeX, X,
+  MessageCircle, Repeat2, Search, Settings, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Sun, ThumbsUp, TriangleAlert, Volume2, VolumeX, X,
   StopCircle, Maximize, Minimize,
 } from "lucide-react";
-import { api, artistFromChannel, clearSnapshots, formatTime, getCached, getPlaylists, getTracks, parseDuration, purgeExpiredSnapshots, saveSnapshot, thumbnailUrl } from "./lib/api";
+import { api, artistFromChannel, clearSnapshots, formatCount, formatTime, getCached, getPlaylists, getTracks, parseDuration, purgeExpiredSnapshots, saveSnapshot, thumbnailUrl } from "./lib/api";
+import { clearAppError, reportAppError, useAppErrors } from "./lib/errors";
 import { shuffled, usePlayer } from "./lib/player";
 import type { Playlist, Track } from "./types";
 import type { YTPlayer } from "./env";
@@ -21,13 +22,49 @@ const navItems = [
   { to: "/artists", label: "Artists", icon: Disc3 },
 ];
 
+export function AppErrorAlert({ className = "" }: { className?: string }) {
+  const notices = useAppErrors((state) => state.notices);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!notices.length) setOpen(false);
+  }, [notices.length]);
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, []);
+
+  if (!notices.length) return null;
+  return <div className={`app-alert ${className}`}>
+    <button className="icon-btn app-alert-trigger" type="button" aria-label={`Show ${notices.length} active app errors`} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <TriangleAlert size={18} /><span className="app-alert-count" aria-hidden="true">{notices.length > 99 ? "99+" : notices.length}</span>
+    </button>
+    {open && <div className="app-alert-panel" role="status">
+      <div className="app-alert-heading"><TriangleAlert size={16} /><b>App errors</b><button className="icon-btn" type="button" aria-label="Close app errors" onClick={() => setOpen(false)}><X size={15} /></button></div>
+      <div className="app-alert-list">{notices.map((notice) => <div className="app-alert-item" key={notice.id}>
+        <p>{notice.message}</p>
+        {notice.id === "unavailable-videos" && <a href="https://www.youtube.com/playlist?list=LL" target="_blank" rel="noreferrer">Open your likes on YouTube <ExternalLink size={12} /></a>}
+      </div>)}</div>
+    </div>}
+  </div>;
+}
+
 function useLibrary(connected: boolean) {
   const client = useQueryClient();
   const tracks = useQuery({
     queryKey: ["liked"],
     queryFn: async () => {
       const result = await getTracks();
-      await saveSnapshot("liked", result);
+      try {
+        await saveSnapshot("liked", result);
+      } catch (error) {
+        reportAppError("library:liked", error instanceof Error ? error.message : "Could not load your liked videos.");
+        throw error;
+      }
+      clearAppError("library:liked");
       return result;
     },
     enabled: connected,
@@ -37,7 +74,13 @@ function useLibrary(connected: boolean) {
     queryKey: ["playlists"],
     queryFn: async () => {
       const result = await getPlaylists();
-      await saveSnapshot("playlists", result);
+      try {
+        await saveSnapshot("playlists", result);
+      } catch (error) {
+        reportAppError("library:playlists", error instanceof Error ? error.message : "Could not load your playlists.");
+        throw error;
+      }
+      clearAppError("library:playlists");
       return result;
     },
     enabled: connected,
@@ -75,17 +118,36 @@ function App() {
   const connected = session.data?.connected === true || offlineFallback;
   const { tracks, playlists } = useLibrary(connected);
   const playerMode = usePlayer((state) => state.mode);
-  const [unavailableCount, setUnavailableCount] = useState(0);
-  const [unavailableOpen, setUnavailableOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("sonora-theme", theme);
   }, [theme]);
   useEffect(() => {
-    void purgeExpiredSnapshots().catch((error: unknown) => {
+    clearAppError("app-render");
+    clearAppError("player-render");
+    clearAppError("unhandled-rejection");
+    clearAppError("runtime-error");
+    void purgeExpiredSnapshots().then(() => clearAppError("library-cache")).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "Could not clear expired library data.";
       console.error("Sonora could not clear expired library data.", error);
+      reportAppError("library-cache", message);
     });
+  }, []);
+  useEffect(() => {
+    const reportUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const message = event.reason instanceof Error ? event.reason.message : String(event.reason ?? "An asynchronous operation failed.");
+      reportAppError("unhandled-rejection", message);
+    };
+    const reportRuntimeError = (event: ErrorEvent) => {
+      reportAppError("runtime-error", event.message || "An unexpected runtime error occurred.");
+    };
+    window.addEventListener("unhandledrejection", reportUnhandledRejection);
+    window.addEventListener("error", reportRuntimeError);
+    return () => {
+      window.removeEventListener("unhandledrejection", reportUnhandledRejection);
+      window.removeEventListener("error", reportRuntimeError);
+    };
   }, []);
   useEffect(() => {
     if (session.data?.connected) localStorage.setItem("sonora-connected", "yes");
@@ -97,7 +159,16 @@ function App() {
     return () => window.removeEventListener("sonora:reconnect", showReconnect);
   }, []);
   useEffect(() => {
-    const showUnavailable = (event: Event) => setUnavailableCount((event as CustomEvent<number>).detail);
+    const showUnavailable = (event: Event) => {
+      const count = Number((event as CustomEvent<number>).detail);
+      if (!Number.isSafeInteger(count) || count < 0) {
+        reportAppError("api:liked-skipped-count", "The library returned an invalid unavailable-video count.");
+      } else {
+        clearAppError("api:liked-skipped-count");
+        if (count > 0) reportAppError("unavailable-videos", `${count} liked video${count === 1 ? "" : "s"} cannot be embedded and were left out.`);
+        else clearAppError("unavailable-videos");
+      }
+    };
     window.addEventListener("sonora:unavailable", showUnavailable);
     return () => window.removeEventListener("sonora:unavailable", showUnavailable);
   }, []);
@@ -105,7 +176,6 @@ function App() {
     const closeMenu = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setSidebarOpen(false);
-        setUnavailableOpen(false);
       }
     };
     window.addEventListener("keydown", closeMenu);
@@ -122,9 +192,12 @@ function App() {
 
   const libraryTracks = tracks.data ?? [];
   const onDisconnect = async () => {
+    let disconnectApiSucceeded = false;
     try {
       await api("disconnect", { method: "POST" });
+      disconnectApiSucceeded = true;
       await clearSnapshots();
+      useAppErrors.getState().clearAll();
       usePlayer.getState().clear();
       usePlayer.setState({ history: [] });
       localStorage.removeItem("sonora-player");
@@ -135,6 +208,7 @@ function App() {
       setReconnect(false);
       await session.refetch();
     } catch (error) {
+      if (disconnectApiSucceeded) reportAppError("disconnect", error instanceof Error ? error.message : "Could not disconnect.");
       window.alert(error instanceof Error ? error.message : "Could not disconnect.");
     }
   };
@@ -181,16 +255,7 @@ function App() {
               <button className={playerMode === "video" ? "selected" : ""} onClick={() => usePlayer.getState().setMode("video")}><Disc3 size={14} /> Video</button>
             </div>
             <button className="icon-btn theme-toggle" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}</button>
-            {unavailableCount > 0 && <div className="unavailable-alert">
-              <button className="icon-btn unavailable-alert-trigger" type="button" aria-label={`Show ${unavailableCount} unavailable liked videos`} aria-expanded={unavailableOpen} onClick={() => setUnavailableOpen((open) => !open)}>
-                <TriangleAlert size={18} /><span className="unavailable-alert-count" aria-hidden="true">{unavailableCount > 99 ? "99+" : unavailableCount}</span>
-              </button>
-              {unavailableOpen && <div className="unavailable-alert-panel" id="unavailable-alert-panel" role="status">
-                <div className="unavailable-alert-heading"><TriangleAlert size={16} /><b>Unavailable videos</b><button className="icon-btn" type="button" aria-label="Dismiss unavailable-video alert" onClick={() => { setUnavailableCount(0); setUnavailableOpen(false); }}><X size={15} /></button></div>
-                <p>{unavailableCount} liked video{unavailableCount === 1 ? "" : "s"} cannot be embedded and were left out.</p>
-                <a href="https://www.youtube.com/playlist?list=LL" target="_blank" rel="noreferrer">Open your likes on YouTube <ExternalLink size={12} /></a>
-              </div>}
-            </div>}
+            <AppErrorAlert />
           </div>
         </header>
         {offlineFallback && <div className="offline-banner" role="status">Offline — showing the library cached on this device. Playback and sync need a connection.</div>}
@@ -224,6 +289,7 @@ function pageTitle(path: string): string {
 
 function ConnectScreen({ reconnect, cancelled }: { reconnect: boolean; cancelled: boolean }) {
   return <div className="connect-screen">
+    <AppErrorAlert className="connect-error-alert" />
     <div className="connect-orbit orbit-one" /><div className="connect-orbit orbit-two" />
     <div className="connect-card">
       <div className="brand connect-brand"><div className="brand-mark"><AudioLines size={21} /></div><span>sonora</span></div>
@@ -328,6 +394,13 @@ function thumbnail(track: Track | Playlist): string {
   return thumbnailUrl(track);
 }
 
+function TrackEngagement({ track }: { track: Track }) {
+  return <span className="track-engagement" aria-label="YouTube engagement">
+    <span title={`${formatCount(track.likeCount)} likes`}><ThumbsUp size={12} aria-hidden="true" />{formatCount(track.likeCount)}</span>
+    <span title={`${formatCount(track.commentCount)} comments`}><MessageCircle size={12} aria-hidden="true" />{formatCount(track.commentCount)}</span>
+  </span>;
+}
+
 function HomePage({ tracks, loading, error, playlists }: { tracks: Track[]; loading: boolean; error: unknown; playlists: Playlist[] }) {
   const music = tracks.filter((track) => track.categoryId === "10");
   const recent = usePlayer((state) => state.history);
@@ -386,7 +459,7 @@ function TrackCard({ track, list }: { track: Track; list?: Track[] }) {
       {thumbnail(track) ? <img src={thumbnail(track)} alt="" loading="lazy" /> : <div className="cover-fallback"><Music2 /></div>}
       <span className="cover-play">{current && playing ? <AudioLines size={19} /> : <Play size={18} fill="currentColor" />}</span>
     </button>
-    <div className="track-card-info"><button className="track-title" title={track.title} onClick={() => usePlayer.getState().playNow(track, list)}>{track.title}</button><span>{artistFromChannel(track.channelTitle)}</span></div>
+    <div className="track-card-info"><button className="track-title" title={track.title} onClick={() => usePlayer.getState().playNow(track, list)}>{track.title}</button><span>{artistFromChannel(track.channelTitle)}</span><TrackEngagement track={track} /></div>
     <button className="add-btn" aria-label={`Add ${track.title} to queue`} title="Add to queue" onClick={() => usePlayer.getState().add(track)}><Plus size={16} /></button>
     <button className="play-next-btn" aria-label={`Play ${track.title} next`} title="Play next" onClick={() => usePlayer.getState().playNext(track)}><SkipForward size={15} /></button>
   </article>;
@@ -420,7 +493,7 @@ function TrackListRow({ track, list, index }: { track: Track; list: Track[]; ind
   return <div className={`track-list-row ${active ? "is-current" : ""}`} onClick={(event) => {
     if (event.target instanceof Element && event.target.closest("button, a")) return;
     usePlayer.getState().playNow(track, list);
-  }}><span className="row-index">{String(index + 1).padStart(2, "0")}</span><button className="list-main" aria-label={`Play ${track.title}`} onClick={() => usePlayer.getState().playNow(track, list)}><span className="list-cover">{thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <Music2 size={16} />}</span><span className="list-track-copy"><b>{track.title}</b><span>{artistFromChannel(track.channelTitle)}</span></span></button><span className="list-date">{track.publishedAt ? new Date(track.publishedAt).toLocaleDateString() : "—"}</span><span className="list-duration">{formatTime(parseDuration(track.duration))}</span><button className="add-btn" aria-label={`Add ${track.title} to queue`} onClick={() => usePlayer.getState().add(track)}><Plus size={16} /></button><button className="add-btn" aria-label={`Play ${track.title} next`} title="Play next" onClick={() => usePlayer.getState().playNext(track)}><SkipForward size={15} /></button></div>;
+  }}><span className="row-index">{String(index + 1).padStart(2, "0")}</span><button className="list-main" aria-label={`Play ${track.title}`} onClick={() => usePlayer.getState().playNow(track, list)}><span className="list-cover">{thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <Music2 size={16} />}</span><span className="list-track-copy"><b>{track.title}</b><span>{artistFromChannel(track.channelTitle)}</span><TrackEngagement track={track} /></span></button><span className="list-date">{track.publishedAt ? new Date(track.publishedAt).toLocaleDateString() : "—"}</span><span className="list-duration">{formatTime(parseDuration(track.duration))}</span><button className="add-btn" aria-label={`Add ${track.title} to queue`} onClick={() => usePlayer.getState().add(track)}><Plus size={16} /></button><button className="add-btn" aria-label={`Play ${track.title} next`} title="Play next" onClick={() => usePlayer.getState().playNext(track)}><SkipForward size={15} /></button></div>;
 }
 
 function VirtualTrackCollection({ tracks, layout }: { tracks: Track[]; layout: "grid" | "list" }) {
@@ -582,7 +655,7 @@ function NowPlayingPage() {
   const navigate = useNavigate();
   return <div className="page now-playing-page"><button className="back-link" onClick={() => navigate(-1)}><ArrowLeft size={15} /> Back</button>
     <div className="now-playing-heading"><div className="eyebrow">RIGHT HERE, RIGHT NOW</div><h1>Now playing</h1></div>
-    {track ? <div className="now-playing-meta">{thumbnail(track) && <img src={thumbnail(track)} alt="" />}<div><b>{track.title}</b><span>{artistFromChannel(track.channelTitle)}</span></div><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(track.id)}`} target="_blank" rel="noreferrer" aria-label="Open on YouTube"><ExternalLink size={17} /></a></div> : <EmptyState icon={<Music2 />} title="Nothing playing yet" body="Pick a track from your library and it will appear here." />}
+    {track ? <div className="now-playing-meta">{thumbnail(track) && <img src={thumbnail(track)} alt="" />}<div><b>{track.title}</b><span>{artistFromChannel(track.channelTitle)}</span><TrackEngagement track={track} /></div><a href={`https://www.youtube.com/watch?v=${encodeURIComponent(track.id)}`} target="_blank" rel="noreferrer" aria-label="Open on YouTube"><ExternalLink size={17} /></a></div> : <EmptyState icon={<Music2 />} title="Nothing playing yet" body="Pick a track from your library and it will appear here." />}
     <p className="now-playing-note">The official YouTube player stays visible and accessible while you listen.</p>
   </div>;
 }
@@ -596,6 +669,7 @@ class PlayerDockBoundary extends Component<PropsWithChildren, { hasError: boolea
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Sonora could not render its player.", error, errorInfo);
+    reportAppError("player-render", error.message || "Player controls could not load.");
   }
 
   render() {
@@ -947,7 +1021,7 @@ function PlayerDock() {
     <div className="dock-topline"><span><span className={`sound-dot ${isPlaying ? "active" : ""}`} /> {isPlaying ? "NOW PLAYING" : track ? "READY WHEN YOU ARE" : "YOUR PLAYER"}<b className="dock-mobile-title">{track?.title ?? "Choose a track"}</b></span><div className="dock-top-actions"><button className="icon-btn" onClick={() => setQueueOpen((open) => !open)} aria-label="Toggle queue"><ListMusic size={16} /></button><button className="icon-btn" onClick={toggleNowPlaying} aria-label={isNowPlaying ? "Return to previous page" : "Open now playing"}>{isNowPlaying ? <X size={16} /> : <ArrowRight size={16} />}</button><button className="icon-btn" onClick={closePlayer} aria-label="Close player"><X size={16} /></button></div></div>
       {mode === "song" && <div className="mode-art"><div className="mode-art-backdrop" style={track && thumbnail(track) ? { backgroundImage: `url("${thumbnail(track)}")` } : undefined} />{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <div className="mode-art-fallback"><AudioLines size={27} /></div>}<div className="mode-art-copy"><span>SONG MODE</span><b>{track?.title ?? "A little space for music"}</b><small>{track ? artistFromChannel(track.channelTitle) : "Choose a track from your library"}</small></div></div>}
       <div className="embed-frame"><div className="yt-player-host" ref={playerHost} /></div>
-      <div className="dock-trackline"><div className="dock-art">{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <AudioLines size={16} />}</div><div className="dock-trackcopy"><b>{track?.title ?? "Choose a track"}</b><span>{track ? artistFromChannel(track.channelTitle) : "Your YouTube library"}</span></div></div>
+      <div className="dock-trackline"><div className="dock-art">{track && thumbnail(track) ? <img src={thumbnail(track)} alt="" /> : <AudioLines size={16} />}</div><div className="dock-trackcopy"><b>{track?.title ?? "Choose a track"}</b><span>{track ? artistFromChannel(track.channelTitle) : "Your YouTube library"}</span>{track && <TrackEngagement track={track} />}</div></div>
       <div className="dock-seek"><span>{formatTime(time)}</span><button aria-label="Back 10 seconds" title="Back 10 seconds" onClick={() => controller?.seekTo(Math.max(0, time - 10), true)}>−10</button><input aria-label="Seek" type="range" min="0" max={Math.max(duration, 1)} value={Math.min(time, duration || 0)} onChange={(event) => controller?.seekTo(Number(event.target.value), true)} /><button aria-label="Forward 10 seconds" title="Forward 10 seconds" onClick={() => controller?.seekTo(Math.min(duration || time + 10, time + 10), true)}>+10</button><span>{formatTime(duration)}</span></div>
       <div className="dock-controls">
         <button className="player-control subtle" aria-label="Stop" title="Stop" onClick={() => usePlayer.getState().stop()}><StopCircle size={15} /></button>

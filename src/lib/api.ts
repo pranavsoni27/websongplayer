@@ -1,5 +1,6 @@
 import { openDB } from "idb";
 import type { Playlist, Track } from "../types";
+import { clearAppError, reportAppError } from "./errors";
 
 const DB_NAME = "sonora-library";
 const STORE = "snapshots";
@@ -50,27 +51,50 @@ export async function clearSnapshots(): Promise<void> {
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/${path}`, { ...init, credentials: "same-origin" });
+  const errorId = `api:${path.split("?")[0]}`;
+  let response: Response;
+  try {
+    response = await fetch(`/api/${path}`, { ...init, credentials: "same-origin" });
+  } catch (error) {
+    reportAppError(errorId, error instanceof Error ? error.message : "The request failed.");
+    throw error;
+  }
   let data: T | { error?: string };
   try {
     data = await response.json() as T | { error?: string };
   } catch {
-    throw new Error(`The server returned an invalid response (${response.status}).`);
-  }
-  if (!response.ok) {
-    const message = (data as { error?: string }).error ?? "The request failed.";
-    if (message === "RECONNECT_REQUIRED") {
-      window.dispatchEvent(new Event("sonora:reconnect"));
-      throw new Error("Your Google session expired. Please reconnect.");
-    }
-    if (message === "QUOTA_EXCEEDED") throw new Error("YouTube API quota reached. Please try again tomorrow.");
+    const message = `The server returned an invalid response (${response.status}).`;
+    reportAppError(errorId, message);
     throw new Error(message);
   }
-  const unavailable = Number(response.headers.get("x-sonora-skipped") ?? "0");
-  if (Number.isFinite(unavailable) && unavailable > 0) {
-    window.dispatchEvent(new CustomEvent("sonora:unavailable", { detail: unavailable }));
+  if (!response.ok) {
+    const apiMessage = (data as { error?: string }).error ?? "The request failed.";
+    const message = apiMessage === "RECONNECT_REQUIRED"
+      ? "Your Google session expired. Please reconnect."
+      : apiMessage === "QUOTA_EXCEEDED"
+        ? "YouTube API quota reached. Please try again tomorrow."
+        : apiMessage;
+    if (apiMessage === "RECONNECT_REQUIRED") window.dispatchEvent(new Event("sonora:reconnect"));
+    reportAppError(errorId, message);
+    throw new Error(message);
+  }
+  clearAppError(errorId);
+  const skippedHeader = response.headers.get("x-sonora-skipped");
+  if (skippedHeader !== null) {
+    const unavailable = Number(skippedHeader);
+    if (Number.isSafeInteger(unavailable) && unavailable >= 0) {
+      window.dispatchEvent(new CustomEvent("sonora:unavailable", { detail: unavailable }));
+    } else {
+      reportAppError("api:liked-skipped-count", "The library returned an invalid unavailable-video count.");
+    }
   }
   return data as T;
+}
+
+export function formatCount(count?: number): string {
+  return count !== undefined && Number.isSafeInteger(count) && count >= 0
+    ? new Intl.NumberFormat().format(count)
+    : "—";
 }
 
 export async function getCached<T>(key: string): Promise<T | undefined> {

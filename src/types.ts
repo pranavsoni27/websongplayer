@@ -10,6 +10,8 @@ export type Track = {
   categoryId: string;
   embeddable: boolean;
   thumbnails: Record<string, Thumbnail>;
+  likeCount?: number;
+  commentCount?: number;
 };
 
 export type Playlist = {

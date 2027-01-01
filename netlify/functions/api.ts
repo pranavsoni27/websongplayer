@@ -13,9 +13,16 @@ type YoutubeItem = {
   };
   contentDetails?: { duration?: string; videoId?: string };
   status?: { embeddable?: boolean; privacyStatus?: string };
+  statistics?: { likeCount?: string; commentCount?: string };
 };
 
-function mapVideo(item: YoutubeItem) {
+function countFromApi(value?: string): number | undefined {
+  if (value === undefined || !/^\d+$/.test(value)) return undefined;
+  const count = Number(value);
+  return Number.isSafeInteger(count) ? count : undefined;
+}
+
+export function mapVideo(item: YoutubeItem) {
   const id = typeof item.id === "string" ? item.id : item.id.videoId ?? "";
   const snippet = item.snippet;
   return {
@@ -28,6 +35,8 @@ function mapVideo(item: YoutubeItem) {
     duration: item.contentDetails?.duration ?? "",
     embeddable: item.status?.embeddable !== false,
     thumbnails: snippet?.thumbnails ?? {},
+    likeCount: countFromApi(item.statistics?.likeCount),
+    commentCount: countFromApi(item.statistics?.commentCount),
   };
 }
 
@@ -49,7 +58,7 @@ async function getVideoDetails(token: string, ids: string[]): Promise<ReturnType
   const details = new Map<string, ReturnType<typeof mapVideo>>();
   for (let start = 0; start < ids.length; start += 50) {
     const params = new URLSearchParams({
-      part: "snippet,contentDetails,status",
+      part: "snippet,contentDetails,status,statistics",
       id: ids.slice(start, start + 50).join(","),
     });
     const response = await youtube(`videos?${params}`, token) as { items?: YoutubeItem[] };
@@ -65,7 +74,7 @@ async function getLiked(token: string): Promise<{ videos: unknown[]; skipped: nu
   const liked: YoutubeItem[] = [];
   let pageToken = "";
   do {
-    const params = new URLSearchParams({ part: "snippet,contentDetails,status", myRating: "like", maxResults: "50" });
+    const params = new URLSearchParams({ part: "snippet,contentDetails,status,statistics", myRating: "like", maxResults: "50" });
     if (pageToken) params.set("pageToken", pageToken);
     const response = await youtube(`videos?${params}`, token) as { items?: YoutubeItem[]; nextPageToken?: string };
     liked.push(...(response.items ?? []));

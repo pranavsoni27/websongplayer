@@ -2,7 +2,8 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
-import App from "./App";
+import App, { AppErrorAlert } from "./App";
+import { clearAppError, reportAppError } from "./lib/errors";
 import "./style.css";
 
 class AppErrorBoundary extends React.Component<React.PropsWithChildren, { hasError: boolean }> {
@@ -14,11 +15,13 @@ class AppErrorBoundary extends React.Component<React.PropsWithChildren, { hasErr
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error("Sonora could not render this view.", error, errorInfo);
+    reportAppError("app-render", error.message || "This view could not load.");
   }
 
   render() {
     if (this.state.hasError) {
       return <main className="fatal-fallback" role="alert">
+        <AppErrorAlert className="fatal-error-alert" />
         <div className="error-mark">!</div>
         <h1>This view couldn’t load.</h1>
         <p>Your playback and account are still safe. Reload Sonora or go back to the home page.</p>
@@ -35,8 +38,9 @@ const queryClient = new QueryClient({
 
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+    void navigator.serviceWorker.register("/sw.js").then(() => clearAppError("service-worker")).catch((error: unknown) => {
       console.error("Sonora's offline app shell could not be installed.", error);
+      reportAppError("service-worker", error instanceof Error ? error.message : "The offline app shell could not be installed.");
     });
   });
 }

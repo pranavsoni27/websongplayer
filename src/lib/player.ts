@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Track } from "../types";
 import { cacheEntryExpired } from "./api";
+import { clearAppError, reportAppError } from "./errors";
 
 export type PlayerController = {
   loadVideoById: (id: string) => void;
@@ -82,7 +83,11 @@ export const usePlayer = create<PlayerState>()(persist((set, get) => ({
     : { controller: null, isReady: false, isPlaying: false, shouldPlay: false, loadedTrackId: "" }),
   setReady: (isReady) => set({ isReady }),
   setPlaying: (isPlaying) => set({ isPlaying, shouldPlay: false }),
-  setError: (error) => set({ error }),
+  setError: (error) => {
+    if (error) reportAppError("player", error);
+    else clearAppError("player");
+    set({ error });
+  },
   add: (track) => set((state) => ({
     queue: state.queue.some((item) => item.id === track.id) ? state.queue : [...state.queue, track],
   })),
@@ -247,6 +252,7 @@ export const usePlayer = create<PlayerState>()(persist((set, get) => ({
   }),
   clear: () => {
     get().controller?.pauseVideo();
+    get().setError("");
     set({ queue: [], currentIndex: -1, isPlaying: false, shouldPlay: false, loadedTrackId: "", error: "" });
   },
 }), {
