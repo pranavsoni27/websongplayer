@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cacheEntryExpired, formatTime, parseDuration, MAX_CACHE_AGE } from "./api";
+import { cacheEntryExpired, formatCount, formatTime, parseDuration, MAX_CACHE_AGE } from "./api";
 import { shuffled, usePlayer } from "./player";
 import type { Track } from "../types";
 
@@ -36,6 +36,15 @@ describe("duration parsing", () => {
   it("formats elapsed time", () => {
     expect(formatTime(3723)).toBe("62:03");
     expect(formatTime(-1)).toBe("0:00");
+  });
+});
+
+describe("YouTube engagement counts", () => {
+  it("uses the requested compact count format", () => {
+    expect(formatCount(950)).toBe("950");
+    expect(formatCount(1200)).toBe("1.2K");
+    expect(formatCount(3_400_000)).toBe("3.4M");
+    expect(formatCount(1_100_000_000)).toBe("1.1B");
   });
 });
 

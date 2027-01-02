@@ -26,7 +26,7 @@ export const useAppErrors = create<AppErrorState>()(persist((set) => ({
   }),
   clearAll: () => set({ notices: [] }),
 }), {
-  name: "sonora-app-errors",
+  name: "SongKart-app-errors",
   partialize: (state) => ({ notices: state.notices }),
 }));
 

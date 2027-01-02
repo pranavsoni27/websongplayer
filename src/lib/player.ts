@@ -256,7 +256,7 @@ export const usePlayer = create<PlayerState>()(persist((set, get) => ({
     set({ queue: [], currentIndex: -1, isPlaying: false, shouldPlay: false, loadedTrackId: "", error: "" });
   },
 }), {
-  name: "sonora-player",
+  name: "SongKart-player",
   partialize: (state) => ({
     queue: state.queue,
     history: state.history,

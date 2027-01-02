@@ -14,6 +14,16 @@ type YoutubeItem = {
   contentDetails?: { duration?: string; videoId?: string };
   status?: { embeddable?: boolean; privacyStatus?: string };
   statistics?: { likeCount?: string; commentCount?: string };
+  topLevelComment?: {
+    id?: string;
+    snippet?: {
+      authorDisplayName?: string;
+      authorProfileImageUrl?: string;
+      textDisplay?: string;
+      publishedAt?: string;
+      likeCount?: number;
+    };
+  };
 };
 
 function countFromApi(value?: string): number | undefined {
@@ -40,14 +50,27 @@ export function mapVideo(item: YoutubeItem) {
   };
 }
 
-async function youtube(path: string, token: string): Promise<Record<string, unknown>> {
+// ✅ NEW: Share authenticated requests for reads and user rating updates.
+async function youtube(path: string, token: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const headers = new Headers(init?.headers);
+  headers.set("authorization", `Bearer ${token}`);
   const response = await fetch(`https://youtube.googleapis.com/youtube/v3/${path}`, {
-    headers: { authorization: `Bearer ${token}` },
+    ...init,
+    headers,
   });
-  const result = await response.json() as Record<string, unknown>;
+  let result: Record<string, unknown> = {};
+  if (response.status !== 204) {
+    try {
+      result = await response.json() as Record<string, unknown>;
+    } catch {
+      if (response.ok) throw new Error("YouTube returned an invalid response.");
+    }
+  }
   if (!response.ok) {
     const apiError = result.error as { errors?: Array<{ reason?: string }>; message?: string } | undefined;
     const reason = apiError?.errors?.[0]?.reason;
+    if (reason === "commentsDisabled") throw Object.assign(new Error("COMMENTS_DISABLED"), { status: response.status });
+    if (reason === "insufficientPermissions") throw Object.assign(new Error("YOUTUBE_PERMISSION_REQUIRED"), { status: response.status });
     const status = response.status === 403 && reason === "quotaExceeded" ? "QUOTA_EXCEEDED" : "YOUTUBE_API_ERROR";
     throw Object.assign(new Error(status === "QUOTA_EXCEEDED" ? status : apiError?.message ?? status), { status: response.status });
   }
@@ -118,6 +141,47 @@ async function getPlaylistItems(token: string, playlistId: string): Promise<unkn
   return getVideoDetails(token, ids);
 }
 
+// ✅ NEW: Return one bounded page of top-level comments for the active video.
+async function getVideoComments(token: string, videoId: string, pageToken: string): Promise<{
+  comments: Array<{
+    id: string;
+    authorName: string;
+    avatarUrl?: string;
+    text: string;
+    publishedAt: string;
+    likeCount: number;
+  }>;
+  nextPageToken?: string;
+}> {
+  const params = new URLSearchParams({ part: "snippet", videoId, maxResults: "20", textFormat: "plainText" });
+  if (pageToken) params.set("pageToken", pageToken);
+  const response = await youtube(`commentThreads?${params}`, token) as {
+    items?: Array<{ id?: string; snippet?: { topLevelComment?: YoutubeItem["topLevelComment"] } }>;
+    nextPageToken?: string;
+  };
+  return {
+    comments: (response.items ?? []).flatMap((item) => {
+      const comment = item.snippet?.topLevelComment;
+      const snippet = comment?.snippet;
+      if (!item.id || !snippet) return [];
+      return [{
+        id: item.id,
+        authorName: snippet.authorDisplayName ?? "YouTube user",
+        avatarUrl: snippet.authorProfileImageUrl,
+        text: snippet.textDisplay ?? "",
+        publishedAt: snippet.publishedAt ?? "",
+        likeCount: Number.isSafeInteger(snippet.likeCount) ? snippet.likeCount ?? 0 : 0,
+      }];
+    }),
+    nextPageToken: response.nextPageToken,
+  };
+}
+
+async function rateVideo(token: string, videoId: string, rating: "like" | "none"): Promise<void> {
+  const params = new URLSearchParams({ id: videoId, rating });
+  await youtube(`videos/rate?${params}`, token, { method: "POST" });
+}
+
 async function revoke(refreshToken: string): Promise<void> {
   const response = await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
@@ -153,15 +217,38 @@ export default async function handler(request: Request): Promise<Response> {
 
     const token = await exchangeRefreshToken(session.refreshToken);
     if (route === "session") return json({ connected: true });
+    if (route === "rate") {
+      if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+      let body: { id?: string; rating?: string };
+      try {
+        body = await request.json() as { id?: string; rating?: string };
+      } catch {
+        return json({ error: "Invalid rating request." }, 400);
+      }
+      if (!body || typeof body.id !== "string" || !/^[\w-]{11}$/.test(body.id)
+        || (body.rating !== "like" && body.rating !== "none")) {
+        return json({ error: "Invalid rating request." }, 400);
+      }
+      await rateVideo(token, body.id, body.rating);
+      return json({ ok: true, rating: body.rating });
+    }
     if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
     if (route === "liked") {
       const result = await getLiked(token);
-      return json(result.videos, 200, { "x-sonora-skipped": String(result.skipped) });
+      return json(result.videos, 200, { "x-SongKart-skipped": String(result.skipped) });
     }
     if (route === "playlists") return json(await getPlaylists(token));
     if (route === "playlist-items") {
       const playlistId = url.searchParams.get("id") ?? "";
       return json(await getPlaylistItems(token, playlistId));
+    }
+    if (route === "comments") {
+      const videoId = url.searchParams.get("videoId") ?? "";
+      const pageToken = url.searchParams.get("pageToken") ?? "";
+      if (!/^[\w-]{11}$/.test(videoId) || pageToken.length > 2048) {
+        return json({ error: "Invalid comments request." }, 400);
+      }
+      return json(await getVideoComments(token, videoId, pageToken));
     }
     if (route === "search") {
       const query = url.searchParams.get("q")?.trim() ?? "";
@@ -182,6 +269,9 @@ export default async function handler(request: Request): Promise<Response> {
     }
     const status = typeof error === "object" && error !== null && "status" in error ? Number(error.status) : 500;
     const message = error instanceof Error ? error.message : "Unexpected API error.";
+    if (message === "COMMENTS_DISABLED" || message === "YOUTUBE_PERMISSION_REQUIRED") {
+      return json({ error: message }, status >= 400 && status < 600 ? status : 403);
+    }
     if (status === 401) return json({ error: "RECONNECT_REQUIRED" }, 401, { "set-cookie": clearCookie(COOKIE_NAME) });
     return json({ error: message }, status >= 400 && status < 600 ? status : 500);
   }

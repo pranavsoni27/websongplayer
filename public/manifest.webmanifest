@@ -1,6 +1,6 @@
 {
-  "name": "Sonora — your personal music library",
-  "short_name": "Sonora",
+  "name": "SongKart — your personal music library",
+  "short_name": "SongKart",
   "description": "A personal YouTube-powered music library.",
   "theme_color": "#11110f",
   "background_color": "#11110f",
@@ -8,7 +8,7 @@
   "start_url": "/",
   "icons": [
     {
-      "src": "/sonora.svg",
+      "src": "/SongKart.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

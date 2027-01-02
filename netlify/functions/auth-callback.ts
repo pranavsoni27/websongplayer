@@ -7,7 +7,7 @@ export default async function handler(request: Request): Promise<Response> {
   const cookies = parseCookies(request);
   const state = url.searchParams.get("state");
   if (!verifyState(cookies[STATE_COOKIE], state)) {
-    return new Response("OAuth state validation failed. Return to Sonora and try again.", { status: 400 });
+    return new Response("OAuth state validation failed. Return to SongKart and try again.", { status: 400 });
   }
   const code = url.searchParams.get("code");
   if (!code || url.searchParams.has("error")) {

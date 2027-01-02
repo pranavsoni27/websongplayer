@@ -1,12 +1,12 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-export const COOKIE_NAME = "sonora_session";
-const STATE_COOKIE = "sonora_oauth_state";
+export const COOKIE_NAME = "SongKart_session";
+const STATE_COOKIE = "SongKart_oauth_state";
 
 function secret(): Buffer {
   const value = process.env.COOKIE_SECRET;
   if (!value || Buffer.byteLength(value) < 32) throw new Error("COOKIE_SECRET must contain at least 32 bytes.");
-  return createHmac("sha256", "sonora-cookie-key").update(value).digest();
+  return createHmac("sha256", "SongKart-cookie-key").update(value).digest();
 }
 
 export function seal(value: string): string {

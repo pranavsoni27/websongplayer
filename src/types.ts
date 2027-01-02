@@ -14,6 +14,20 @@ export type Track = {
   commentCount?: number;
 };
 
+export type VideoComment = {
+  id: string;
+  authorName: string;
+  avatarUrl?: string;
+  text: string;
+  publishedAt: string;
+  likeCount: number;
+};
+
+export type CommentPage = {
+  comments: VideoComment[];
+  nextPageToken?: string;
+};
+
 export type Playlist = {
   id: string;
   title: string;

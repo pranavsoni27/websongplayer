@@ -8,7 +8,9 @@ export default async function handler(): Promise<Response> {
     client_id: requiredEnv("GOOGLE_CLIENT_ID"),
     redirect_uri: requiredEnv("GOOGLE_REDIRECT_URI"),
     response_type: "code",
-    scope: "https://www.googleapis.com/auth/youtube.readonly",
+    // ✅ FIX: Rating videos needs the YouTube force-SSL scope; this includes read access.
+    scope: "https://www.googleapis.com/auth/youtube.force-ssl",
+    include_granted_scopes: "true",
     access_type: "offline",
     prompt: "consent",
     state,

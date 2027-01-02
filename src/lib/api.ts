@@ -2,7 +2,7 @@ import { openDB } from "idb";
 import type { Playlist, Track } from "../types";
 import { clearAppError, reportAppError } from "./errors";
 
-const DB_NAME = "sonora-library";
+const DB_NAME = "SongKart-library";
 const STORE = "snapshots";
 export const MAX_CACHE_AGE = 30 * 24 * 60 * 60 * 1000;
 
@@ -73,17 +73,21 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ? "Your Google session expired. Please reconnect."
       : apiMessage === "QUOTA_EXCEEDED"
         ? "YouTube API quota reached. Please try again tomorrow."
+        : apiMessage === "COMMENTS_DISABLED"
+          ? "Comments are turned off for this video."
+          : apiMessage === "YOUTUBE_PERMISSION_REQUIRED"
+            ? "Reconnect YouTube and approve the requested permission to rate videos."
         : apiMessage;
-    if (apiMessage === "RECONNECT_REQUIRED") window.dispatchEvent(new Event("sonora:reconnect"));
+    if (apiMessage === "RECONNECT_REQUIRED") window.dispatchEvent(new Event("SongKart:reconnect"));
     reportAppError(errorId, message);
     throw new Error(message);
   }
   clearAppError(errorId);
-  const skippedHeader = response.headers.get("x-sonora-skipped");
+  const skippedHeader = response.headers.get("x-SongKart-skipped");
   if (skippedHeader !== null) {
     const unavailable = Number(skippedHeader);
     if (Number.isSafeInteger(unavailable) && unavailable >= 0) {
-      window.dispatchEvent(new CustomEvent("sonora:unavailable", { detail: unavailable }));
+      window.dispatchEvent(new CustomEvent("SongKart:unavailable", { detail: unavailable }));
     } else {
       reportAppError("api:liked-skipped-count", "The library returned an invalid unavailable-video count.");
     }
@@ -93,7 +97,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function formatCount(count?: number): string {
   return count !== undefined && Number.isSafeInteger(count) && count >= 0
-    ? new Intl.NumberFormat().format(count)
+    ? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(count)
     : "—";
 }
 
